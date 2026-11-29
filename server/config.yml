@@ -1,0 +1,42 @@
+# Configuration du serveur de routage GraphHopper pour TrottPlay.
+graphhopper:
+  # Fichier de carte OpenStreetMap (téléchargé par lancer-serveur.sh).
+  datareader.file: data/ile-de-france-latest.osm.pbf
+  # Dossier où GraphHopper range le graphe calculé (recréé si on le supprime).
+  graph.location: data/graph-cache
+
+  # Remplit les limites de vitesse manquantes avec les valeurs légales du pays
+  # (50 km/h en ville, 80 km/h hors agglomération en France).
+  max_speed_calculator.enabled: true
+  # Nécessaire au calcul ci-dessus : détecte si une route est en ville ou à la campagne.
+  graph.urban_density.threads: 2
+
+  # Informations retenues sur chaque tronçon de route, utilisées par le profil.
+  graph.encoded_values: bike_priority, bike_access, roundabout, bike_average_speed, bike_road_access, foot_road_access, mtb_rating, hike_rating, country, road_class, max_speed, urban_density, bike_network, surface
+
+  # Dossier des profils maison (le profil vélo bike.json est fourni par GraphHopper).
+  custom_models.directory: profils
+
+  profiles:
+    - name: trottinette
+      custom_model_files: [bike.json, trottinette.json]
+
+  # Calcul rapide d'itinéraire, tout en gardant la possibilité d'ajuster le profil à la volée.
+  profiles_lm:
+    - profile: trottinette
+
+  import.osm.ignored_highways: motorway, trunk
+  graph.dataaccess.default_type: RAM_STORE
+
+server:
+  application_connectors:
+    - type: http
+      port: 8989
+      # 0.0.0.0 = accessible depuis le téléphone sur le même réseau Wi-Fi.
+      bind_host: 0.0.0.0
+  request_log:
+    appenders: []
+  admin_connectors:
+    - type: http
+      port: 8990
+      bind_host: localhost

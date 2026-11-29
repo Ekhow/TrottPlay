@@ -1,0 +1,6 @@
+{
+  "_explication": "Carte de test artificielle : une route à 70 km/h directe, un trottoir, une piste cyclable et une rue à 30 km/h. Le bon choix est la piste cyclable.",
+  "trajets": [
+    { "nom": "Carte test : la piste cyclable doit gagner", "depart": [48.98, 2.06], "arrivee": [48.98, 2.07], "doit_contenir": "cycleway" }
+  ]
+}
