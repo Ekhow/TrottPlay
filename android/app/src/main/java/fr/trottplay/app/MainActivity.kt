@@ -37,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,12 +46,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 
 /**
- * Écran principal du prototype : la carte, un appui long pour choisir
- * une destination, l'itinéraire sûr dessiné, et la vitesse GPS en gros.
+ * Écran principal du prototype : recherche départ / arrivée, la carte avec
+ * l'itinéraire sûr dessiné, et la vitesse GPS en gros.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,14 +72,17 @@ private const val DEFAULT_SERVER = "http://192.168.1.10:8989"
 fun DrivingScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
-    val scope = rememberCoroutineScope()
 
     var serverUrl by remember { mutableStateOf(prefs.getString(KEY_SERVER, DEFAULT_SERVER)!!) }
     var showSettings by remember { mutableStateOf(false) }
     var location by remember { mutableStateOf<Location?>(null) }
     var route by remember { mutableStateOf<RoutingClient.Route?>(null) }
-    var status by remember { mutableStateOf("Appui long sur la carte pour choisir une destination") }
+    var status by remember { mutableStateOf("") }
     var hasPermission by remember { mutableStateOf(hasLocationPermission(context)) }
+    // Départ : null = ma position GPS. Arrivée : null = pas encore choisie.
+    var startPlace by remember { mutableStateOf<Geocoder.Place?>(null) }
+    var endPlace by remember { mutableStateOf<Geocoder.Place?>(null) }
+    var searching by remember { mutableStateOf(true) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -106,6 +107,28 @@ fun DrivingScreen() {
         }
     }
 
+    val here = location?.let { RoutingClient.Point(it.latitude, it.longitude) }
+    val gpsReady = here != null
+
+    // Calcul de l'itinéraire dès que l'arrivée est choisie (et le départ connu)
+    LaunchedEffect(startPlace, endPlace, gpsReady, serverUrl) {
+        val to = endPlace?.point ?: return@LaunchedEffect
+        val from = startPlace?.point ?: location?.let { RoutingClient.Point(it.latitude, it.longitude) }
+        if (from == null) {
+            status = "Position GPS pas encore trouvée, patiente quelques secondes"
+            return@LaunchedEffect
+        }
+        status = "Calcul de l'itinéraire..."
+        route = null
+        try {
+            route = RoutingClient(serverUrl).route(from, to)
+            status = ""
+            searching = false
+        } catch (e: Exception) {
+            status = e.message ?: "Serveur injoignable ($serverUrl)"
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -114,46 +137,41 @@ fun DrivingScreen() {
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Zone 1 : bandeau d'information (plus tard : prochaine manœuvre)
+        // Zone 1 : recherche du trajet, ou résumé de l'itinéraire
         Panel(modifier = Modifier.fillMaxWidth()) {
             val r = route
-            if (r == null) {
-                Text(status, color = Color.White, fontSize = 20.sp)
+            if (searching || r == null) {
+                SearchPanel(
+                    start = startPlace,
+                    end = endPlace,
+                    near = here,
+                    onStartChange = { startPlace = it },
+                    onEndChange = { endPlace = it },
+                )
+                if (status.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(status, color = Color(0xFFFFB74D), fontSize = 16.sp)
+                }
             } else {
                 Text(
                     "%.1f km · %d min".format(r.distanceMeters / 1000, r.durationMinutes.toInt()),
                     color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "%d %% sur piste cyclable".format((r.cyclewayShare * 100).toInt()),
-                    color = Color(0xFF7CD992), fontSize = 18.sp,
+                    "%d %% sur piste cyclable · vers %s".format(
+                        (r.cyclewayShare * 100).toInt(), endPlace?.label ?: "destination"),
+                    color = Color(0xFF7CD992), fontSize = 18.sp, maxLines = 1,
                 )
             }
         }
 
-        // Zone 2 : la carte
+        // Zone 2 : la carte (appui long = choisir l'arrivée directement sur la carte)
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             TrottMap(
                 location = location,
                 route = route,
-                onLongPress = { destination ->
-                    val here = location
-                    if (here == null) {
-                        status = "Position GPS pas encore trouvée, patiente quelques secondes"
-                        return@TrottMap
-                    }
-                    status = "Calcul de l'itinéraire..."
-                    route = null
-                    scope.launch {
-                        try {
-                            route = RoutingClient(serverUrl).route(
-                                RoutingClient.Point(here.latitude, here.longitude),
-                                destination,
-                            )
-                        } catch (e: Exception) {
-                            status = e.message ?: "Serveur injoignable ($serverUrl)"
-                        }
-                    }
+                onLongPress = { point ->
+                    endPlace = Geocoder.Place("Point choisi sur la carte", "", point)
                 },
             )
         }
@@ -173,9 +191,12 @@ fun DrivingScreen() {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
-                    onClick = { route = null; status = "Itinéraire effacé" },
+                    onClick = {
+                        route = null; endPlace = null; startPlace = null
+                        status = ""; searching = true
+                    },
                     modifier = Modifier.fillMaxWidth().height(64.dp),
-                ) { Text("Effacer", fontSize = 18.sp) }
+                ) { Text("Nouveau trajet", fontSize = 18.sp) }
                 Button(
                     onClick = { showSettings = true },
                     modifier = Modifier.fillMaxWidth().height(64.dp),

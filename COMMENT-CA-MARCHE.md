@@ -40,7 +40,9 @@ est évitée par prudence.
 
 | Fichier | À quoi il sert |
 | --- | --- |
-| `app/src/main/java/fr/trottplay/app/MainActivity.kt` | L'écran de conduite : bandeau d'infos en haut, carte au milieu, vitesse GPS en gros en bas, boutons « Effacer » et « Serveur ». |
+| `app/src/main/java/fr/trottplay/app/MainActivity.kt` | L'écran de conduite : recherche du trajet (ou résumé de l'itinéraire) en haut, carte au milieu, vitesse GPS en gros en bas, boutons « Nouveau trajet » et « Serveur ». |
+| `app/src/main/java/fr/trottplay/app/SearchPanel.kt` | La barre de recherche : champ « Départ » (ta position par défaut) et champ « Arrivée », avec des suggestions pendant que tu tapes. |
+| `app/src/main/java/fr/trottplay/app/Geocoder.kt` | Transforme une adresse ou un nom de lieu en coordonnées GPS, grâce au service gratuit de l'IGN (Géoplateforme). |
 | `app/src/main/java/fr/trottplay/app/TrottMap.kt` | La carte (bibliothèque MapLibre, fond OpenFreeMap) : ta position en point bleu et l'itinéraire en trait épais. |
 | `app/src/main/java/fr/trottplay/app/RoutingClient.kt` | Le « messager » qui envoie la demande au serveur et lit la réponse (tracé, distance, durée, part sur piste cyclable). |
 | `app/src/main/AndroidManifest.xml` | La carte d'identité de l'app : son nom et les permissions demandées (Internet, GPS). |
@@ -65,7 +67,7 @@ est évitée par prudence.
 4. **Installer l'APK** sur ton téléphone (téléchargé depuis l'onglet *Actions*), en
    autorisant l'installation depuis une source inconnue.
 5. Dans l'app, bouton **Serveur** : saisir `http://192.168.1.23:8989` (ton adresse).
-6. **Appui long** sur la carte à l'endroit où tu veux aller : l'itinéraire s'affiche.
+6. Tape ta destination dans **Arrivée** et choisis une suggestion (le départ est ta position, sauf si tu tapes une autre adresse). L'appui long sur la carte marche aussi pour choisir l'arrivée.
 
 Limite actuelle : le téléphone doit être sur le même Wi-Fi que l'ordinateur. Pour rouler
 avec, il faudra plus tard installer le serveur sur une petite machine en ligne.
