@@ -56,11 +56,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -100,6 +102,20 @@ private const val PREFS = "trottplay"
 private const val KEY_SERVER = "server_url"
 private const val KEY_VOICE = "voice"
 private const val KEY_ORIENTATION = "orientation"
+private const val KEY_TRIP_START = "trip_start"
+private const val KEY_TRIP_END = "trip_end"
+private const val KEY_TRIP_ACTIVE = "trip_active"
+
+private fun placeJson(p: Geocoder.Place): String = org.json.JSONObject()
+    .put("label", p.label).put("detail", p.detail).put("lat", p.point.lat).put("lon", p.point.lon).toString()
+
+private fun loadPlace(prefs: android.content.SharedPreferences, key: String): Geocoder.Place? =
+    prefs.getString(key, null)?.let { s ->
+        runCatching {
+            val j = org.json.JSONObject(s)
+            Geocoder.Place(j.getString("label"), j.optString("detail"), RoutingClient.Point(j.getDouble("lat"), j.getDouble("lon")))
+        }.getOrNull()
+    }
 
 /** Serveur en ligne (VPS) si l'APK a été fabriqué par GitHub, sinon un exemple d'adresse locale. */
 private val DEFAULT_SERVER = BuildConfig.SERVER_URL.ifBlank { "http://192.168.1.10:8989" }
@@ -117,16 +133,25 @@ fun Dashboard() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
-    var tab by remember { mutableStateOf(Tab.NAV) }
+    var tab by rememberSaveable { mutableStateOf(Tab.NAV) }
     var serverUrl by remember { mutableStateOf(prefs.getString(KEY_SERVER, DEFAULT_SERVER)!!) }
     var location by remember { mutableStateOf<Location?>(null) }
     var route by remember { mutableStateOf<RoutingClient.Route?>(null) }
     var status by remember { mutableStateOf("") }
     var hasPermission by remember { mutableStateOf(hasLocationPermission(context)) }
     // Départ : null = ma position GPS. Arrivée : null = pas encore choisie.
-    var startPlace by remember { mutableStateOf<Geocoder.Place?>(null) }
-    var endPlace by remember { mutableStateOf<Geocoder.Place?>(null) }
-    var searching by remember { mutableStateOf(true) }
+    // Le trajet en cours est gardé en mémoire du téléphone : il survit au changement d'onglet,
+    // au passage dans une autre app, et même si Android ferme TrottPlay en arrière-plan.
+    var startPlace by remember { mutableStateOf(loadPlace(prefs, KEY_TRIP_START)) }
+    var endPlace by remember { mutableStateOf(loadPlace(prefs, KEY_TRIP_END)) }
+    var searching by remember { mutableStateOf(!prefs.getBoolean(KEY_TRIP_ACTIVE, false)) }
+    LaunchedEffect(startPlace, endPlace, searching) {
+        prefs.edit()
+            .putString(KEY_TRIP_START, startPlace?.let(::placeJson))
+            .putString(KEY_TRIP_END, endPlace?.let(::placeJson))
+            .putBoolean(KEY_TRIP_ACTIVE, !searching && endPlace != null)
+            .apply()
+    }
     // Volet de recherche (ouvert avec la loupe)
     var sheetOpen by remember { mutableStateOf(false) }
     // Guidage : progression sur l'itinéraire, voix, recalcul si on sort du tracé
@@ -330,6 +355,8 @@ private fun NavScreen(
     onEndTrip: () -> Unit,
     onOpenMusic: () -> Unit,
 ) {
+    // Hauteur du volet de recherche, pour cadrer le trajet dans la partie visible de la carte
+    var sheetHeight by remember { mutableStateOf(0) }
     Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Ui.Radius))) {
         TrottMap(
             location = location,
@@ -337,6 +364,7 @@ private fun NavScreen(
             follow = follow,
             onLongPress = onLongPress,
             modifier = Modifier.fillMaxSize(),
+            bottomInsetPx = if (sheetOpen && !navigating) sheetHeight else 0,
         )
 
         // En haut : le bandeau de manœuvre pendant le trajet
@@ -367,7 +395,7 @@ private fun NavScreen(
             visible = sheetOpen && !navigating,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { sheetHeight = it.height },
         ) {
             SearchSheet(route, status, moving, destination, search, onClose = onCloseSheet, onGo = onGo)
         }

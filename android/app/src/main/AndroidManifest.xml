@@ -9,6 +9,20 @@
     <!-- Mise à jour depuis les Réglages : ouvrir l'installeur avec le nouvel APK -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Voir les apps de musique (pour afficher leur nom et leur icône) -->
+    <queries>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+        <package android:name="com.spotify.music" />
+        <package android:name="deezer.android.app" />
+        <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.apple.android.music" />
+        <package android:name="com.amazon.mp3" />
+        <package android:name="com.soundcloud.android" />
+        <package android:name="com.aspiro.tidal" />
+    </queries>
+
     <!-- usesCleartextTraffic : le serveur de routage tourne chez toi en http simple -->
     <application
         android:label="TrottPlay"

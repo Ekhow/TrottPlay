@@ -22,6 +22,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
@@ -54,6 +55,8 @@ fun TrottMap(
     modifier: Modifier = Modifier,
     /** En navigation : la carte suit la position, orientée dans le sens de la marche. */
     follow: Boolean = false,
+    /** Hauteur (en pixels) cachée en bas par le volet de recherche : le trajet est cadré au-dessus. */
+    bottomInsetPx: Int = 0,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -63,7 +66,9 @@ fun TrottMap(
     var centeredOnce by remember { mutableStateOf(false) }
 
     val mapView = remember {
-        MapView(context).apply {
+        // Mode TextureView : la carte se dessine comme une vue normale (coins arrondis,
+        // superpositions, changement d'onglet), sans les soucis d'affichage du mode SurfaceView.
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply {
             onCreate(null)
             getMapAsync { m ->
                 m.cameraPosition = CameraPosition.Builder().target(START).zoom(14.0).build()
@@ -144,7 +149,7 @@ fun TrottMap(
     }
 
     // Itinéraire : dessine le trait et cadre la carte dessus
-    LaunchedEffect(route, style) {
+    LaunchedEffect(route, style, bottomInsetPx, follow) {
         val s = style ?: return@LaunchedEffect
         val source = s.getSource("route") as? GeoJsonSource ?: return@LaunchedEffect
         val r = route
@@ -156,7 +161,9 @@ fun TrottMap(
         val bounds = LatLngBounds.Builder().apply {
             r.points.forEach { include(LatLng(it.lat, it.lon)) }
         }.build()
-        map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 80))
+        if (follow) return@LaunchedEffect  // en guidage, la caméra suit la position
+        val pad = 80
+        map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad, pad, pad, pad + bottomInsetPx))
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)

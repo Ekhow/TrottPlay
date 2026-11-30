@@ -170,16 +170,23 @@ fun CustomActions(music: MusicState) {
     val actions = music.nowPlaying?.customActions.orEmpty()
     if (actions.isEmpty()) return
     Spacer(Modifier.height(16.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    // Icône de l'app si elle en fournit une, sinon le nom complet dans une pastille
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         actions.forEach { a ->
-            Box(
-                modifier = Modifier.size(56.dp).clip(CircleShape).background(Ui.CardLight)
-                    .clickable { music.controller.custom(a.id) },
-                contentAlignment = Alignment.Center,
-            ) {
-                val icon = a.icon
-                if (icon != null) Image(icon.asImageBitmap(), contentDescription = a.name, modifier = Modifier.size(28.dp))
-                else Text(a.name.take(2), color = Ui.Text, fontSize = 14.sp)
+            val icon = a.icon
+            if (icon != null) {
+                Box(
+                    modifier = Modifier.size(56.dp).neonCard(CircleShape)
+                        .clickable { music.controller.custom(a.id) },
+                    contentAlignment = Alignment.Center,
+                ) { Image(icon.asImageBitmap(), contentDescription = a.name, modifier = Modifier.size(28.dp)) }
+            } else {
+                Box(
+                    modifier = Modifier.height(48.dp).neonCard(RoundedCornerShape(24.dp))
+                        .clickable { music.controller.custom(a.id) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(a.name, color = Ui.Text, fontSize = 14.sp, maxLines = 1) }
             }
         }
     }
@@ -198,7 +205,7 @@ fun AppBadge(np: MusicController.NowPlaying?) {
             Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)))
             Spacer(Modifier.width(8.dp))
         }
-        Text(np.app, color = np.accent(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(np.app, color = np.accent(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
