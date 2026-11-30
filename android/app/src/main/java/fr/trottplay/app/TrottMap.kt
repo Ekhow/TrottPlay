@@ -76,6 +76,7 @@ fun TrottMap(
     var style by remember { mutableStateOf<Style?>(null) }
     var centeredOnce by remember { mutableStateOf(false) }
     var heading by remember { mutableStateOf(0.0) }
+    var tracking by remember { mutableStateOf(false) }
 
     val mapView = remember {
         // Mode TextureView : la carte se dessine comme une vue normale (coins arrondis,
@@ -84,6 +85,10 @@ fun TrottMap(
             onCreate(null)
             getMapAsync { m ->
                 m.cameraPosition = CameraPosition.Builder().target(START).zoom(14.0).build()
+                // Carte déplacée au doigt : on arrête de suivre la position
+                m.addOnCameraMoveStartedListener { reason ->
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) tracking = false
+                }
                 m.addOnMapLongClickListener { latLng ->
                     currentOnLongPress(RoutingClient.Point(latLng.latitude, latLng.longitude))
                     true
@@ -166,35 +171,47 @@ fun TrottMap(
         }
     }
 
-    // Position : met à jour le point bleu, centre la carte la première fois
-    LaunchedEffect(location, style, follow) {
-        val s = style ?: return@LaunchedEffect
-        val loc = location ?: return@LaunchedEffect
-        if (loc.hasBearing() && loc.speed > 1.5f) heading = loc.bearing.toDouble()
+    // « Suivi » : la carte reste centrée sur toi et tourne avec la trottinette (elle pointe
+    // toujours vers le haut). Si tu déplaces la carte au doigt, le suivi s'arrête ;
+    // un appui sur l'onglet Plans le relance. Pendant un trajet, il est toujours actif.
+    LaunchedEffect(follow) { if (follow) tracking = true }
+
+    fun showMe(animateMs: Int) {
+        val s = style ?: return
+        val loc = location ?: return
         (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(loc.longitude, loc.latitude, heading))
+        val m = map ?: return
+        if (!tracking) {
+            if (!centeredOnce && route == null) {
+                m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 16.0))
+                centeredOnce = true; tracking = true
+            }
+            return
+        }
+        val camera = CameraPosition.Builder()
+            .target(LatLng(loc.latitude, loc.longitude))
+            .zoom(if (follow) 17.0 else m.cameraPosition.zoom.coerceAtLeast(15.0))
+            .bearing(heading)
+            .tilt(if (follow) 30.0 else m.cameraPosition.tilt)
+            .build()
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), animateMs)
     }
 
-    // À l'arrêt ou en marchant : la trottinette suit la boussole du téléphone
+    // Nouvelle position GPS : en roulant, la direction vient du GPS
+    LaunchedEffect(location, style, follow) {
+        val loc = location ?: return@LaunchedEffect
+        if (loc.hasBearing() && loc.speed > 1.5f) heading = loc.bearing.toDouble()
+        showMe(900)
+    }
+
+    // À l'arrêt ou en marchant : la direction vient de la boussole du téléphone
     val compass = rememberCompassHeading()
     LaunchedEffect(compass) {
-        val s = style ?: return@LaunchedEffect
         val loc = location ?: return@LaunchedEffect
         val c = compass ?: return@LaunchedEffect
         if (loc.hasBearing() && loc.speed > 1.5f) return@LaunchedEffect  // en roulant, le GPS est plus fiable
         heading = c.toDouble()
-        (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(loc.longitude, loc.latitude, heading))
-        if (follow) {
-            val camera = CameraPosition.Builder()
-                .target(LatLng(loc.latitude, loc.longitude))
-                .zoom(17.0)
-                .bearing(if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing.toDouble() else map?.cameraPosition?.bearing ?: 0.0)
-                .tilt(30.0)
-                .build()
-            map?.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
-        } else if (!centeredOnce && route == null) {  // avec un trajet, on cadre le trajet
-            map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 15.0))
-            centeredOnce = true
-        }
+        showMe(250)
     }
 
     // Image de la trottinette (change si on choisit un autre modèle)
@@ -216,18 +233,20 @@ fun TrottMap(
     // Aller voir un point (ex. : la trott garée)
     LaunchedEffect(focus, map) {
         val (_, p) = focus ?: return@LaunchedEffect
+        tracking = false
         map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 17.0), 700)
     }
 
     // Recentrage demandé (appui sur l'onglet Plans)
     LaunchedEffect(recenter, map) {
         if (recenter == 0) return@LaunchedEffect
+        tracking = true
         val loc = location ?: return@LaunchedEffect
         val camera = CameraPosition.Builder()
             .target(LatLng(loc.latitude, loc.longitude))
             .zoom(if (follow) 17.0 else 16.0)
             .tilt(if (follow) 30.0 else 0.0)
-            .bearing(if (follow) map?.cameraPosition?.bearing ?: 0.0 else 0.0)
+            .bearing(heading)
             .build()
         map?.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 700)
     }
@@ -246,6 +265,7 @@ fun TrottMap(
             r.points.forEach { include(LatLng(it.lat, it.lon)) }
         }.build()
         if (follow) return@LaunchedEffect  // en guidage, la caméra suit la position
+        tracking = false  // aperçu : on montre tout le trajet
         val pad = 80
         // Le volet ne doit pas cacher plus que les deux tiers de la carte
         val maxInset = (mapView.height * 2 / 3 - pad).coerceAtLeast(0)
