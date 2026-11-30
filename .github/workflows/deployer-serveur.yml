@@ -1,0 +1,101 @@
+# Calcule la carte d'Île-de-France sur GitHub (qui a beaucoup de mémoire),
+# puis l'envoie sur le VPS et (re)démarre le serveur de routage.
+# Tourne à chaque changement du serveur, et chaque lundi pour avoir une carte à jour.
+name: Déployer le serveur
+
+on:
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/deployer-serveur.yml"]
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+concurrency: deploiement-vps
+
+jobs:
+  deployer:
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      GH_VERSION: "11.1"
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Vérifier que le VPS est configuré
+        working-directory: .
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error::Secrets VPS_HOST, VPS_USER et VPS_SSH_KEY manquants (Settings > Secrets > Actions)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Télécharger GraphHopper et la carte
+        run: |
+          mkdir -p data
+          curl -fL --retry 5 -o data/graphhopper.jar \
+            "https://repo1.maven.org/maven2/com/graphhopper/graphhopper-web/${GH_VERSION}/graphhopper-web-${GH_VERSION}.jar"
+          curl -fL --retry 5 -o data/ile-de-france-latest.osm.pbf \
+            https://download.geofabrik.de/europe/france/ile-de-france-latest.osm.pbf
+
+      - name: Calculer le graphe
+        run: |
+          # Config du VPS : graphe lu depuis le disque (MMAP) pour économiser la RAM.
+          sed -e 's#^  graph.location: .*#  graph.location: graph-cache#' \
+              -e 's#^  graph.dataaccess.default_type: .*#  graph.dataaccess.default_type: MMAP#' \
+              config.yml > data/config-vps.yml
+          # Config du calcul ici : même chose, mais le résultat va dans graph-new/.
+          sed -e "s#^  datareader.file: .*#  datareader.file: $PWD/data/ile-de-france-latest.osm.pbf#" \
+              -e "s#^  graph.location: .*#  graph.location: $PWD/data/graph-new#" \
+              -e "s#^  custom_models.directory: .*#  custom_models.directory: $PWD/profils#" \
+              config.yml > data/config-import.yml
+          java -Xmx12g -jar data/graphhopper.jar import data/config-import.yml
+          du -sh data/graph-new
+
+      - name: Préparer la connexion SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/vps && chmod 600 ~/.ssh/vps
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          # Clé d'accès au serveur, dérivée du secret SSH (jamais écrite dans le dépôt).
+          API_KEY=$(printf '%s' "$VPS_SSH_KEY" | sha256sum | cut -c1-32)
+          echo "::add-mask::$API_KEY"
+          echo "API_KEY=$API_KEY" >> "$GITHUB_ENV"
+          echo "DOMAIN=$(echo "$VPS_HOST" | tr . -).sslip.io" >> "$GITHUB_ENV"
+          if [ "$VPS_USER" = "root" ]; then echo "SUDO=" >> "$GITHUB_ENV"; else echo "SUDO=sudo" >> "$GITHUB_ENV"; fi
+
+      - name: Envoyer les fichiers sur le VPS
+        run: |
+          S="ssh -i $HOME/.ssh/vps $VPS_USER@$VPS_HOST"
+          $S "$SUDO mkdir -p /opt/trottplay/deploy && $SUDO chown -R \$(id -u):\$(id -g) /opt/trottplay && rm -rf /opt/trottplay/graph-new"
+          scp -i ~/.ssh/vps data/graphhopper.jar "$VPS_USER@$VPS_HOST:/opt/trottplay/graphhopper.jar"
+          scp -i ~/.ssh/vps data/config-vps.yml "$VPS_USER@$VPS_HOST:/opt/trottplay/config-vps.yml"
+          scp -i ~/.ssh/vps -r profils "$VPS_USER@$VPS_HOST:/opt/trottplay/"
+          scp -i ~/.ssh/vps deploy/docker-compose.yml deploy/Caddyfile deploy/installer.sh "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
+          tar -C data -czf - graph-new | $S "tar -xzf - -C /opt/trottplay"
+
+      - name: Installer et redémarrer
+        run: |
+          ssh -i ~/.ssh/vps "$VPS_USER@$VPS_HOST" \
+            "$SUDO env DOMAIN=$DOMAIN API_KEY=$API_KEY bash /opt/trottplay/deploy/installer.sh"
+
+      - name: Vérifier que le serveur répond
+        run: |
+          for i in $(seq 1 40); do
+            if curl -sf -H "X-TrottPlay-Key: $API_KEY" "https://$DOMAIN/info" > /dev/null; then
+              echo "Serveur en ligne : https://$DOMAIN"
+              python3 tests/verifier_itineraires.py "https://$DOMAIN" tests/trajets.json --cle "$API_KEY"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Le serveur ne répond pas sur https://$DOMAIN (ports 80 et 443 ouverts dans le pare-feu IONOS ?)"
+          exit 1

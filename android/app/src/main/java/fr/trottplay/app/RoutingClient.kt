@@ -12,7 +12,7 @@ import java.net.URL
  * On envoie un départ et une arrivée, il renvoie le tracé le plus sûr
  * selon le profil « trottinette ».
  */
-class RoutingClient(private val serverUrl: String) {
+class RoutingClient(private val serverUrl: String, private val apiKey: String = BuildConfig.API_KEY) {
 
     /** Un point GPS simple. */
     data class Point(val lat: Double, val lon: Double)
@@ -42,6 +42,8 @@ class RoutingClient(private val serverUrl: String) {
             readTimeout = 30_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
+            // Clé exigée par le serveur en ligne (ignorée par un serveur local)
+            if (apiKey.isNotBlank()) setRequestProperty("X-TrottPlay-Key", apiKey)
         }
         try {
             connection.outputStream.use { it.write(body.toString().toByteArray()) }
@@ -50,6 +52,7 @@ class RoutingClient(private val serverUrl: String) {
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (!ok) {
                 val message = runCatching { JSONObject(text).getString("message") }.getOrDefault(text)
+                if (connection.responseCode == 403) throw IllegalStateException("Serveur : accès refusé (clé)")
                 throw IllegalStateException("Aucun itinéraire sûr trouvé : $message")
             }
             parse(JSONObject(text))

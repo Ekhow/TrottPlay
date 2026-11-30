@@ -36,6 +36,19 @@ Quand une route n'indique pas sa limite de vitesse, le serveur applique la limit
 française (50 km/h en ville, 80 km/h à la campagne), donc une petite route de campagne
 est évitée par prudence.
 
+### Le serveur en ligne : `server/deploy/`
+
+| Fichier | À quoi il sert |
+| --- | --- |
+| `docker-compose.yml` | Décrit les deux programmes qui tournent sur le VPS : le serveur de routage et Caddy. |
+| `Caddyfile` | Réglages de Caddy : il met le HTTPS (cadenas) tout seul et refuse toute requête sans la clé TrottPlay. |
+| `installer.sh` | Lancé sur le VPS par GitHub : installe Docker si besoin, met la nouvelle carte en place et redémarre. |
+
+Le VPS n'a que 4 Go de mémoire, donc c'est GitHub qui fait le gros calcul de la carte,
+puis il l'envoie au VPS. L'adresse du serveur est du type `https://1-2-3-4.sslip.io`
+(ton adresse IP avec des tirets) : sslip.io est un service gratuit qui donne un nom
+à une adresse IP, ce qui permet d'avoir le HTTPS sans acheter de nom de domaine.
+
 ## L'app : `android/`
 
 | Fichier | À quoi il sert |
@@ -57,6 +70,11 @@ est évitée par prudence.
   (onglet *Actions* du dépôt, puis le dernier passage, en bas de page).
 - **Itinéraires sûrs** : télécharge la vraie carte d'Île-de-France et vérifie les trajets
   Andrésy, Conflans et Maurecourt.
+- **Déployer le serveur** : à chaque changement du serveur sur la branche principale, et
+  chaque lundi à 4 h pour avoir une carte à jour, calcule la carte et l'installe sur le VPS.
+  Il utilise trois secrets du dépôt (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`) que toi seul
+  as saisis. La clé d'accès de l'app est fabriquée à partir de ces secrets, elle n'est
+  jamais écrite dans le code.
 
 ## Essayer le prototype
 

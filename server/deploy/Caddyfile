@@ -1,0 +1,9 @@
+# Caddy obtient tout seul un certificat HTTPS gratuit (Let's Encrypt)
+# et ne laisse passer que les requêtes qui portent la clé TrottPlay.
+{$DOMAIN} {
+	@autorise header X-TrottPlay-Key {$API_KEY}
+	handle @autorise {
+		reverse_proxy routage:8989
+	}
+	respond "Accès refusé" 403
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vérifie que les itinéraires calculés respectent les règles de sécurité TrottPlay.
 
-Utilisation : python3 verifier_itineraires.py http://localhost:8989 tests/trajets.json
+Utilisation : python3 verifier_itineraires.py http://localhost:8989 tests/trajets.json [--cle CLE]
 
 Pour chaque trajet, on demande un itinéraire au serveur puis on contrôle chaque
 tronçon : pas d'autoroute, pas de voie rapide, pas de trottoir ni d'escalier,
@@ -16,15 +16,17 @@ INTERDITS = {"motorway", "trunk", "steps"}
 SANS_VOITURES = {"cycleway", "footway", "path", "pedestrian", "bridleway", "steps"}
 
 
-def demander(serveur, depart, arrivee):
+def demander(serveur, depart, arrivee, cle=None):
     corps = json.dumps({
         "points": [[depart[1], depart[0]], [arrivee[1], arrivee[0]]],
         "profile": "trottinette",
         "details": ["road_class", "max_speed", "bike_average_speed"],
         "points_encoded": False,
     }).encode()
-    req = urllib.request.Request(serveur + "/route", data=corps,
-                                 headers={"Content-Type": "application/json"})
+    entetes = {"Content-Type": "application/json"}
+    if cle:
+        entetes["X-TrottPlay-Key"] = cle
+    req = urllib.request.Request(serveur + "/route", data=corps, headers=entetes)
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)["paths"][0]
 
@@ -75,11 +77,12 @@ def resume(chemin):
 
 def main():
     serveur, fichier = sys.argv[1].rstrip("/"), sys.argv[2]
+    cle = sys.argv[4] if len(sys.argv) > 4 and sys.argv[3] == "--cle" else None
     trajets = json.load(open(fichier, encoding="utf-8"))["trajets"]
     echec = False
     for t in trajets:
         try:
-            chemin = demander(serveur, t["depart"], t["arrivee"])
+            chemin = demander(serveur, t["depart"], t["arrivee"], cle)
         except Exception as e:  # serveur injoignable ou aucun itinéraire sûr
             print(f"ÉCHEC  {t['nom']} : pas d'itinéraire ({e})")
             echec = True

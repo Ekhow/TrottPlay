@@ -14,6 +14,13 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1-prototype"
+
+        // Adresse du serveur en ligne et clé d'accès, fournies par GitHub au moment
+        // de fabriquer l'APK (jamais écrites dans le code). Vides en local.
+        val server = System.getenv("TROTTPLAY_SERVER") ?: ""
+        val key = System.getenv("TROTTPLAY_KEY") ?: ""
+        buildConfigField("String", "SERVER_URL", "\"$server\"")
+        buildConfigField("String", "API_KEY", "\"$key\"")
     }
 
     buildTypes {
@@ -27,6 +34,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

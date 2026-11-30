@@ -66,7 +66,8 @@ class MainActivity : ComponentActivity() {
 
 private const val PREFS = "trottplay"
 private const val KEY_SERVER = "server_url"
-private const val DEFAULT_SERVER = "http://192.168.1.10:8989"
+/** Serveur en ligne (VPS) si l'APK a été fabriqué par GitHub, sinon un exemple d'adresse locale. */
+private val DEFAULT_SERVER = BuildConfig.SERVER_URL.ifBlank { "http://192.168.1.10:8989" }
 
 @Composable
 fun DrivingScreen() {
@@ -215,6 +216,11 @@ fun DrivingScreen() {
                     Text("L'adresse de l'ordinateur qui fait tourner le serveur, par exemple http://192.168.1.10:8989")
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true)
+                    if (BuildConfig.SERVER_URL.isNotBlank()) {
+                        TextButton(onClick = { draft = BuildConfig.SERVER_URL }) {
+                            Text("Utiliser le serveur en ligne")
+                        }
+                    }
                 }
             },
             confirmButton = {
