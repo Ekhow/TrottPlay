@@ -1,0 +1,18 @@
+# Service TrottPlay (serveur de routage GraphHopper), lancé par systemd.
+# Écoute seulement en interne (127.0.0.1:8989) : c'est nginx qui le rend accessible.
+# MemoryMax : si TrottPlay déborde, c'est lui qui s'arrête, jamais les sites clients.
+[Unit]
+Description=TrottPlay - serveur de routage
+After=network.target
+
+[Service]
+User=trottplay
+WorkingDirectory=/opt/trottplay
+ExecStart=/usr/bin/java -Xms256m -Xmx1400m -jar graphhopper.jar server config-vps.yml
+Restart=on-failure
+RestartSec=10
+MemoryMax=1800M
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

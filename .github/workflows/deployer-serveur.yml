@@ -64,7 +64,9 @@ jobs:
           # Config du VPS : graphe lu depuis le disque (MMAP) pour économiser la RAM.
           sed -e 's#^  graph.location: .*#  graph.location: graph-cache#' \
               -e 's#^  graph.dataaccess.default_type: .*#  graph.dataaccess.default_type: MMAP#' \
+              -e 's#bind_host: 0.0.0.0#bind_host: 127.0.0.1#' \
               config.yml > data/config-vps.yml
+          grep -q 'bind_host: 127.0.0.1' data/config-vps.yml
           # Config du calcul ici : même chose, mais le résultat va dans graph-new/.
           sed -e "s#^  datareader.file: .*#  datareader.file: $PWD/data/ile-de-france-latest.osm.pbf#" \
               -e "s#^  graph.location: .*#  graph.location: $PWD/data/graph-new#" \
@@ -107,7 +109,7 @@ jobs:
           scp -i ~/.ssh/vps data/graphhopper.jar "$VPS_USER@$VPS_HOST:/opt/trottplay/graphhopper.jar"
           scp -i ~/.ssh/vps data/config-vps.yml "$VPS_USER@$VPS_HOST:/opt/trottplay/config-vps.yml"
           scp -i ~/.ssh/vps -r profils "$VPS_USER@$VPS_HOST:/opt/trottplay/"
-          scp -i ~/.ssh/vps deploy/docker-compose.yml deploy/Caddyfile deploy/installer.sh "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
+          scp -i ~/.ssh/vps deploy/trottplay.service deploy/nginx-http.conf deploy/nginx-https.conf deploy/installer.sh deploy/desinstaller.sh "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
           tar -C data -czf - graph-new | $S "tar -xzf - -C /opt/trottplay"
 
       - name: Installer et redémarrer
@@ -125,5 +127,5 @@ jobs:
             fi
             sleep 15
           done
-          echo "::error::Le serveur ne répond pas sur https://$DOMAIN (ports 80 et 443 ouverts dans le pare-feu IONOS ?)"
+          echo "::error::Le serveur ne répond pas sur https://$DOMAIN (voir l'étape « Installer et redémarrer »)"
           exit 1

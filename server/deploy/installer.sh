@@ -1,32 +1,55 @@
 #!/usr/bin/env bash
 # Exécuté SUR LE VPS par GitHub Actions (workflow « Déployer le serveur »).
-# Installe Docker si besoin, met en place le nouveau graphe et relance les services.
+# Le VPS héberge aussi d'autres sites (nginx) : ce script n'ajoute QUE des éléments TrottPlay
+#   - un utilisateur système « trottplay » et le service systemd « trottplay »
+#   - un fichier nginx séparé /etc/nginx/sites-available/trottplay (adresse sslip.io dédiée)
+# Il ne modifie aucun autre fichier nginx, et ne recharge nginx que si « nginx -t » est OK.
 # Variables attendues : DOMAIN, API_KEY.
 set -euo pipefail
-
-if ! command -v docker > /dev/null; then
-  echo "Installation de Docker..."
-  curl -fsSL https://get.docker.com | sh
-fi
-
 cd /opt/trottplay
-mkdir -p app   # APK de mise à jour, déposé par le workflow « APK Android »
-# Le nouveau graphe arrive dans graph-new/ : on le bascule à la place de l'ancien.
+
+command -v java > /dev/null || { apt-get update -qq; apt-get install -y -qq openjdk-21-jre-headless; }
+command -v certbot > /dev/null || apt-get install -y -qq certbot
+id trottplay > /dev/null 2>&1 || useradd --system --home /opt/trottplay --shell /usr/sbin/nologin trottplay
+mkdir -p app /var/www/trottplay-acme
+
+# Nouveau graphe calculé par GitHub : on le bascule à la place de l'ancien
 if [ -d graph-new ]; then
-  docker compose -f deploy/docker-compose.yml stop routage 2>/dev/null || true
+  systemctl stop trottplay 2>/dev/null || true
   rm -rf graph-cache-old
   [ -d graph-cache ] && mv graph-cache graph-cache-old
   mv graph-new graph-cache
+  rm -rf graph-cache-old
 fi
+chown -R trottplay:trottplay /opt/trottplay
 
-cat > deploy/.env <<ENV
-DOMAIN=${DOMAIN}
-API_KEY=${API_KEY}
-ENV
-chmod 600 deploy/.env
+cp deploy/trottplay.service /etc/systemd/system/trottplay.service
+systemctl daemon-reload
+systemctl enable --now trottplay
+systemctl restart trottplay
 
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
-# Recharge Caddy au cas où son fichier de config a changé
-docker compose -f deploy/docker-compose.yml --env-file deploy/.env restart caddy
-rm -rf graph-cache-old
+# --- nginx : uniquement notre fichier, testé avant chaque rechargement ---
+SITE=/etc/nginx/sites-available/trottplay
+recharger_nginx() {
+  if nginx -t 2>/dev/null; then
+    systemctl reload nginx
+  else
+    echo "Config nginx refusée : on retire le fichier TrottPlay, les autres sites ne sont pas touchés."
+    rm -f /etc/nginx/sites-enabled/trottplay "$SITE"
+    nginx -t && systemctl reload nginx
+    exit 1
+  fi
+}
+if [ ! -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+  sed "s#__DOMAIN__#$DOMAIN#g" deploy/nginx-http.conf > "$SITE"
+  ln -sf "$SITE" /etc/nginx/sites-enabled/trottplay
+  recharger_nginx
+  certbot certonly --webroot -w /var/www/trottplay-acme -d "$DOMAIN" \
+    --non-interactive --agree-tos --register-unsafely-without-email \
+    --deploy-hook "systemctl reload nginx"
+fi
+sed -e "s#__DOMAIN__#$DOMAIN#g" -e "s#__API_KEY__#$API_KEY#g" deploy/nginx-https.conf > "$SITE"
+chmod 600 "$SITE"
+ln -sf "$SITE" /etc/nginx/sites-enabled/trottplay
+recharger_nginx
 echo "Serveur TrottPlay en ligne : https://${DOMAIN}"
