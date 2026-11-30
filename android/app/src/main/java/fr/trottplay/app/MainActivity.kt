@@ -11,8 +11,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,14 +25,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,25 +43,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Écran principal du prototype : recherche départ / arrivée, la carte avec
- * l'itinéraire sûr dessiné, et la vitesse GPS en gros.
+ * L'app en mode « tableau de bord », inspirée des écrans de voiture :
+ * un contenu plein écran (carte, musique...) et un dock en bas avec de grosses icônes.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                DrivingScreen()
+            MaterialTheme(colorScheme = darkColorScheme(primary = Ui.Accent)) {
+                Dashboard()
             }
         }
     }
@@ -67,16 +77,26 @@ class MainActivity : ComponentActivity() {
 
 private const val PREFS = "trottplay"
 private const val KEY_SERVER = "server_url"
+private const val KEY_VOICE = "voice"
+
 /** Serveur en ligne (VPS) si l'APK a été fabriqué par GitHub, sinon un exemple d'adresse locale. */
 private val DEFAULT_SERVER = BuildConfig.SERVER_URL.ifBlank { "http://192.168.1.10:8989" }
 
+/** Les « apps » du dock. */
+enum class Tab(val label: String, val symbol: String, val color: Color) {
+    NAV("Plans", "➤", Ui.NavColor),
+    MUSIC("Musique", "♪", Ui.MusicColor),
+    PHONE("Appels", "✆", Ui.PhoneColor),
+    SETTINGS("Réglages", "⚙", Ui.SettingsColor),
+}
+
 @Composable
-fun DrivingScreen() {
+fun Dashboard() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
 
+    var tab by remember { mutableStateOf(Tab.NAV) }
     var serverUrl by remember { mutableStateOf(prefs.getString(KEY_SERVER, DEFAULT_SERVER)!!) }
-    var showSettings by remember { mutableStateOf(false) }
     var location by remember { mutableStateOf<Location?>(null) }
     var route by remember { mutableStateOf<RoutingClient.Route?>(null) }
     var status by remember { mutableStateOf("") }
@@ -90,8 +110,9 @@ fun DrivingScreen() {
     var rerouteTick by remember { mutableStateOf(0) }
     var offRouteCount by remember { mutableStateOf(0) }
     val navigator = remember(route) { route?.let { Navigator(it) } }
-    val voice = remember { VoiceGuide(context) }
+    val voice = remember { VoiceGuide(context).also { it.enabled = prefs.getBoolean(KEY_VOICE, true) } }
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
+    val music = rememberMusicState()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -137,7 +158,7 @@ fun DrivingScreen() {
             status = ""
             searching = false
         } catch (e: Exception) {
-            status = e.message ?: "Serveur injoignable ($serverUrl)"
+            status = friendlyError(e, serverUrl)
         }
     }
 
@@ -161,117 +182,285 @@ fun DrivingScreen() {
     val kmh = ((location?.speed ?: 0f) * 3.6f).toInt()
     // Verrouillage en roulant : au-dessus de 5 km/h, pas de saisie ni de menus
     val moving = kmh >= 5
+    val navigating = route != null && !searching
+
+    fun endTrip() {
+        route = null; endPlace = null; startPlace = null
+        status = ""; searching = true; progress = null
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .safeDrawingPadding()
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .background(Ui.Background)
+            .safeDrawingPadding(),
     ) {
-        // Zone 1 : recherche du trajet, ou résumé de l'itinéraire
-        Panel(modifier = Modifier.fillMaxWidth()) {
-            val r = route
-            if (searching || r == null) {
-                SearchPanel(
-                    start = startPlace,
-                    end = endPlace,
-                    near = here,
-                    onStartChange = { startPlace = it },
-                    onEndChange = { endPlace = it },
-                )
-                if (status.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(status, color = Color(0xFFFFB74D), fontSize = 16.sp)
-                }
-            } else {
-                ManeuverBanner(r, progress, endPlace?.label)
-            }
-        }
-
-        // Zone 2 : la carte (appui long = choisir l'arrivée directement sur la carte)
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            TrottMap(
-                location = location,
-                route = route,
-                follow = route != null && !searching && startPlace == null,
-                onLongPress = { point ->
-                    endPlace = Geocoder.Place("Point choisi sur la carte", "", point)
-                },
-            )
-        }
-
-        // Zone 3 : vitesse + actions
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Panel(modifier = Modifier.weight(1f)) {
-                Text("$kmh", color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold)
-                Text("km/h", color = Color.Gray, fontSize = 16.sp)
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = {
-                        route = null; endPlace = null; startPlace = null
-                        status = ""; searching = true; progress = null
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp)) {
+            when (tab) {
+                Tab.NAV -> NavScreen(
+                    location = location,
+                    route = route,
+                    progress = progress,
+                    navigating = navigating,
+                    follow = navigating && startPlace == null,
+                    moving = moving,
+                    kmh = kmh,
+                    status = status,
+                    destination = endPlace?.label,
+                    music = music,
+                    search = {
+                        SearchPanel(
+                            start = startPlace,
+                            end = endPlace,
+                            near = here,
+                            onStartChange = { startPlace = it },
+                            onEndChange = { endPlace = it },
+                        )
                     },
-                    enabled = !moving,
-                    modifier = Modifier.fillMaxWidth().height(64.dp),
-                ) { Text("Nouveau trajet", fontSize = 18.sp) }
-                Button(
-                    onClick = { showSettings = true },
-                    enabled = !moving,
-                    modifier = Modifier.fillMaxWidth().height(64.dp),
-                ) { Text("Serveur", fontSize = 18.sp) }
+                    onLongPress = { point -> if (!moving) endPlace = Geocoder.Place("Point choisi sur la carte", "", point) },
+                    onEndTrip = { endTrip() },
+                    onOpenMusic = { tab = Tab.MUSIC },
+                )
+                Tab.MUSIC -> MusicScreen(music, Modifier.fillMaxSize())
+                Tab.PHONE -> ComingSoon("Appels", "Appel entrant en plein écran et favoris en un geste arrivent bientôt.")
+                Tab.SETTINGS -> SettingsScreen(
+                    serverUrl = serverUrl,
+                    voiceOn = voice.enabled,
+                    locked = moving,
+                    onServerChange = {
+                        serverUrl = it
+                        prefs.edit().putString(KEY_SERVER, it).apply()
+                    },
+                    onVoiceChange = {
+                        voice.enabled = it
+                        prefs.edit().putBoolean(KEY_VOICE, it).apply()
+                    },
+                )
             }
         }
-
-        // Zone 4 : la musique
-        MusicTile(modifier = Modifier.fillMaxWidth())
+        Dock(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress)
     }
+}
 
-    if (showSettings) {
-        var draft by remember { mutableStateOf(serverUrl) }
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("Adresse du serveur de routage") },
-            text = {
-                Column {
-                    Text("L'adresse de l'ordinateur qui fait tourner le serveur, par exemple http://192.168.1.10:8989")
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true)
-                    if (BuildConfig.SERVER_URL.isNotBlank()) {
-                        TextButton(onClick = { draft = BuildConfig.SERVER_URL }) {
-                            Text("Utiliser le serveur en ligne")
-                        }
+/** Écran « Plans » : la carte en plein écran et des cartes flottantes par-dessus. */
+@Composable
+private fun NavScreen(
+    location: Location?,
+    route: RoutingClient.Route?,
+    progress: Navigator.Progress?,
+    navigating: Boolean,
+    follow: Boolean,
+    moving: Boolean,
+    kmh: Int,
+    status: String,
+    destination: String?,
+    music: MusicState,
+    search: @Composable () -> Unit,
+    onLongPress: (RoutingClient.Point) -> Unit,
+    onEndTrip: () -> Unit,
+    onOpenMusic: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Ui.Radius))) {
+        TrottMap(
+            location = location,
+            route = route,
+            follow = follow,
+            onLongPress = onLongPress,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // En haut : la recherche, ou la prochaine manœuvre pendant le trajet
+        Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+            if (!navigating || route == null) {
+                FloatingCard {
+                    if (moving) {
+                        Text("Recherche bloquée en roulant", color = Ui.TextDim, fontSize = 18.sp)
+                    } else {
+                        search()
+                    }
+                    if (status.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(status, color = Ui.Warning, fontSize = 15.sp)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    serverUrl = draft.trim()
-                    prefs.edit().putString(KEY_SERVER, serverUrl).apply()
-                    showSettings = false
-                }) { Text("Enregistrer") }
-            },
-            dismissButton = { TextButton(onClick = { showSettings = false }) { Text("Annuler") } },
-        )
+            } else {
+                ManeuverCard(route, progress, destination)
+            }
+        }
+
+        // En bas : vitesse, musique, et la croix pour terminer le trajet
+        Row(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SpeedBadge(kmh)
+            MiniPlayer(music, onOpen = onOpenMusic, modifier = Modifier.weight(1f))
+            if (navigating) RoundButton("✕", 56.dp, Ui.Danger, enabled = !moving) { onEndTrip() }
+        }
+    }
+}
+
+/** Carte de manœuvre : pastille avec flèche géante, distance, consigne, puis le reste du trajet. */
+@Composable
+private fun ManeuverCard(route: RoutingClient.Route, progress: Navigator.Progress?, destination: String?) {
+    val next = progress?.next
+    FloatingCard {
+        when {
+            progress == null || next == null -> {
+                Text("%.1f km · %d min".format(route.distanceMeters / 1000, route.durationMinutes.toInt()),
+                    color = Ui.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("%d %% sur piste cyclable · vers %s".format((route.cyclewayShare * 100).toInt(), destination ?: "destination"),
+                    color = Ui.Good, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            progress.arrived -> Text("⚑  Arrivé !", color = Ui.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).background(Ui.Good),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(Navigator.arrow(next.sign), color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(Navigator.formatDistance(progress.distanceToNext),
+                            color = Ui.Text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                        Text(next.street.ifBlank { next.text }, color = Ui.Text, fontSize = 18.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                val minutesLeft = (progress.remaining / route.distanceMeters.coerceAtLeast(1.0) * route.durationMinutes).toInt()
+                Text("Arrivée dans $minutesLeft min · ${Navigator.formatDistance(progress.remaining)}",
+                    color = Ui.TextDim, fontSize = 15.sp)
+            }
+        }
     }
 }
 
 @Composable
-private fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun SpeedBadge(kmh: Int) {
+    Box(
+        modifier = Modifier.size(84.dp).clip(CircleShape).background(Ui.Card),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("$kmh", color = if (kmh > 25) Ui.Warning else Ui.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text("km/h", color = Ui.TextDim, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+fun FloatingCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
         modifier = modifier
-            .background(Color(0xFF1C1C1E), RoundedCornerShape(16.dp))
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(Ui.Radius))
+            .background(Ui.Card)
             .padding(16.dp),
-        horizontalAlignment = Alignment.Start,
     ) { content() }
+}
+
+/** Le dock du bas : l'heure, puis les grosses icônes des « apps ». */
+@Composable
+private fun Dock(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, progress: Navigator.Progress?) {
+    var now by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) { while (true) { now = Date(); delay(10_000) } }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(96.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(SimpleDateFormat("HH:mm", Locale.FRANCE).format(now), color = Ui.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            if (navigating && progress?.next != null) {
+                Text(Navigator.arrow(progress.next.sign) + " " + Navigator.formatDistance(progress.distanceToNext),
+                    color = Ui.TextDim, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+        Tab.entries.forEach { t ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(t.color)
+                        .clickable { onSelect(t) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(t.symbol, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+                Box(
+                    modifier = Modifier.padding(top = 4.dp).size(width = 18.dp, height = 3.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(if (t == current) Ui.Text else Color.Transparent),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    serverUrl: String,
+    voiceOn: Boolean,
+    locked: Boolean,
+    onServerChange: (String) -> Unit,
+    onVoiceChange: (Boolean) -> Unit,
+) {
+    var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
+    var voice by remember { mutableStateOf(voiceOn) }
+    Column(
+        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Ui.Radius)).background(Ui.Card).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Réglages", color = Ui.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        if (locked) {
+            Text("Réglages bloqués en roulant.", color = Ui.Warning, fontSize = 18.sp)
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Guidage vocal", color = Ui.Text, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Switch(checked = voice, onCheckedChange = { voice = it; onVoiceChange(it) })
+        }
+        Text("Serveur de routage", color = Ui.Text, fontSize = 18.sp)
+        OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("Enregistrer") { onServerChange(draft.trim()) }
+            if (BuildConfig.SERVER_URL.isNotBlank()) {
+                PillButton("Serveur en ligne", color = Ui.CardLight) {
+                    draft = BuildConfig.SERVER_URL; onServerChange(BuildConfig.SERVER_URL)
+                }
+            }
+        }
+        Text("Serveur en ligne : il marche partout, en 4G comme en Wi-Fi. Serveur local (ton PC) : seulement sur le même Wi-Fi, par exemple http://192.168.1.23:8989",
+            color = Ui.TextDim, fontSize = 14.sp)
+        Spacer(Modifier.weight(1f))
+        Text("TrottPlay ${BuildConfig.VERSION_NAME}", color = Ui.TextDim, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun ComingSoon(title: String, text: String) {
+    Column(
+        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Ui.Radius)).background(Ui.Card).padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(title, color = Ui.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Text(text, color = Ui.TextDim, fontSize = 18.sp, textAlign = TextAlign.Center)
+    }
+}
+
+/** Transforme une erreur technique en phrase compréhensible. */
+private fun friendlyError(e: Exception, serverUrl: String): String {
+    val msg = e.message ?: ""
+    return when {
+        msg.contains("failed to connect", true) || msg.contains("timeout", true) || msg.contains("Unable to resolve", true) ->
+            if (serverUrl.contains("192.168.") || serverUrl.contains("10.0."))
+                "Serveur local injoignable : es-tu sur le même Wi-Fi que ton PC ? (Réglages pour changer de serveur)"
+            else "Serveur injoignable. Vérifie ta connexion."
+        else -> msg.ifBlank { "Erreur inconnue" }
+    }
 }
 
 private fun hasLocationPermission(context: Context) =
@@ -286,42 +475,4 @@ private fun startGps(manager: LocationManager, listener: LocationListener) {
             manager.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
         }
     }
-}
-
-/** Zone 1 pendant le trajet : flèche géante, distance, consigne, puis le reste du trajet. */
-@Composable
-private fun ManeuverBanner(route: RoutingClient.Route, progress: Navigator.Progress?, destination: String?) {
-    val next = progress?.next
-    if (progress == null || next == null) {
-        Text(
-            "%.1f km · %d min".format(route.distanceMeters / 1000, route.durationMinutes.toInt()),
-            color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold,
-        )
-        Text(
-            "%d %% sur piste cyclable · vers %s".format(
-                (route.cyclewayShare * 100).toInt(), destination ?: "destination"),
-            color = Color(0xFF7CD992), fontSize = 18.sp, maxLines = 1,
-        )
-        return
-    }
-    if (progress.arrived) {
-        Text("⚑ Arrivé !", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        return
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(Navigator.arrow(next.sign), color = Color.White, fontSize = 64.sp)
-        Spacer(Modifier.width(16.dp))
-        Column {
-            Text(
-                Navigator.formatDistance(progress.distanceToNext),
-                color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold,
-            )
-            Text(next.text, color = Color(0xFFB3E5FC), fontSize = 18.sp, maxLines = 2)
-        }
-    }
-    val minutesLeft = (progress.remaining / route.distanceMeters.coerceAtLeast(1.0) * route.durationMinutes).toInt()
-    Text(
-        "Reste ${Navigator.formatDistance(progress.remaining)} · $minutesLeft min",
-        color = Color.Gray, fontSize = 16.sp,
-    )
 }
