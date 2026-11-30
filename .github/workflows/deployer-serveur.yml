@@ -5,8 +5,9 @@ name: Déployer le serveur
 
 on:
   push:
-    # prototype-navigation : temporaire, pour tester le VPS avant le merge
-    branches: [main, prototype-navigation]
+    # Pas de déploiement automatique depuis la branche de test : le VPS héberge aussi
+    # d'autres sites, on ne déploie qu'après vérification.
+    branches: [main]
     paths: ["server/**", ".github/workflows/deployer-serveur.yml"]
   schedule:
     - cron: "0 3 * * 1"
