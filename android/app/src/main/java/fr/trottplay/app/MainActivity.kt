@@ -52,6 +52,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
+        // Trottinette en Bluetooth (si activé dans les Réglages)
+        ScooterSettings.startIfEnabled(this)
         // Remet l'orientation choisie avec le bouton ⟳ (portrait ou paysage)
         getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_ORIENTATION, -99)
             .takeIf { it != -99 }?.let { requestedOrientation = it }
@@ -202,7 +205,9 @@ fun Dashboard() {
         }
     }
 
-    val kmh = ((location?.speed ?: 0f) * 3.6f).toInt()
+    // Vitesse : celle de la trottinette si elle est connectée en Bluetooth, sinon celle du GPS
+    val scooter by ScooterLink.state.collectAsState()
+    val kmh = scooter.speedKmh?.toInt() ?: ((location?.speed ?: 0f) * 3.6f).toInt()
     // Verrouillage en roulant : au-dessus de 5 km/h, pas de saisie ni de menus
     val moving = kmh >= 5
     val navigating = route != null && !searching
@@ -640,6 +645,7 @@ private fun SettingsScreen(
         Text("Serveur en ligne : il marche partout, en 4G comme en Wi-Fi. Serveur local (ton PC) : seulement sur le même Wi-Fi, par exemple http://192.168.1.23:8989",
             color = Ui.TextDim, fontSize = 14.sp)
         UpdateSection()
+        ScooterSection()
         Spacer(Modifier.weight(1f))
         Text("TrottPlay ${BuildConfig.VERSION_NAME}", color = Ui.TextDim, fontSize = 13.sp)
     }
