@@ -154,6 +154,12 @@ fun Dashboard() {
             .putBoolean(KEY_TRIP_ACTIVE, !searching && endPlace != null)
             .apply()
     }
+    // Trott garée, bilan du trajet, alerte pluie
+    var parking by remember { mutableStateOf(Parking.load(prefs)) }
+    val stats = remember { TripStats() }
+    var summary by remember { mutableStateOf<TripStats.Summary?>(null) }
+    var rainText by remember { mutableStateOf<String?>(null) }
+    var focus by remember { mutableStateOf<Pair<Int, RoutingClient.Point>?>(null) }
     // Appui sur l'onglet Plans : recentre la carte sur ta position
     var recenterTick by remember { mutableStateOf(0) }
     val selectTab: (Tab) -> Unit = { t -> if (t == Tab.NAV) recenterTick++; tab = t }
@@ -194,6 +200,16 @@ fun Dashboard() {
     val here = location?.let { RoutingClient.Point(it.latitude, it.longitude) }
     val gpsReady = here != null
 
+    fun endTrip() {
+        // Fin d'un vrai trajet : bilan + on note où la trott est garée
+        if (!searching) {
+            stats.finish()?.let { summary = it; TripStats.addToTotals(prefs, it) }
+            here?.let { parking = it; Parking.save(prefs, it) }
+        }
+        route = null; endPlace = null; startPlace = null
+        status = ""; searching = true; progress = null
+    }
+
     // Calcul de l'itinéraire dès que l'arrivée est choisie (et le départ connu)
     LaunchedEffect(startPlace, endPlace, gpsReady, serverUrl, rerouteTick) {
         val to = endPlace?.point ?: return@LaunchedEffect
@@ -221,7 +237,9 @@ fun Dashboard() {
         val p = nav.update(here ?: return@LaunchedEffect)
         progress = p
         if (searching) return@LaunchedEffect
+        location?.let { stats.add(it) }
         voice.onProgress(p)
+        if (p.arrived) { endTrip(); return@LaunchedEffect }
         // Plus de 40 m du tracé pendant 3 positions de suite : on recalcule depuis ici
         offRouteCount = if (p.offRouteBy > 40 && !p.arrived) offRouteCount + 1 else 0
         if (offRouteCount >= 3) {
@@ -232,15 +250,23 @@ fun Dashboard() {
         }
     }
 
+    // Pluie : on regarde au départ, puis toutes les 10 minutes pendant le trajet
+    LaunchedEffect(gpsReady, endPlace, searching) {
+        while (true) {
+            val at = here ?: break
+            val before = rainText
+            rainText = runCatching { Weather.message(Weather.minutesUntilRain(at)) }.getOrNull()
+            if (!searching && before == null && rainText != null) voice.say(rainText!!.removePrefix("☔ "))
+            if (searching) break
+            delay(10 * 60_000L)
+        }
+    }
+
     val kmh = ((location?.speed ?: 0f) * 3.6f).toInt()
     // Verrouillage en roulant : au-dessus de 5 km/h, pas de saisie ni de menus
     val moving = kmh >= 5
     val navigating = route != null && !searching
 
-    fun endTrip() {
-        route = null; endPlace = null; startPlace = null
-        status = ""; searching = true; progress = null
-    }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Bouton ⟳ : bascule entre portrait et paysage, et s'en souvient
@@ -270,7 +296,29 @@ fun Dashboard() {
                     recenter = recenterTick,
                     onOpenSheet = { sheetOpen = true },
                     onCloseSheet = { sheetOpen = false; endTrip() },
-                    onGo = { searching = false; sheetOpen = false; voice.say("C'est parti") },
+                    onGo = {
+                        searching = false; sheetOpen = false; summary = null
+                        stats.start(); voice.say("C'est parti")
+                        rainText?.let { voice.say(it.removePrefix("☔ ")) }
+                    },
+                    rain = rainText,
+                    parking = parking,
+                    focus = focus,
+                    overlay = {
+                        summary?.let { TripSummaryCard(it) { summary = null } }
+                        if (!navigating) rainText?.let { RainChip(it) }
+                        val p = parking
+                        if (p != null && !navigating) {
+                            ParkingChip(p, here,
+                                onShow = { focus = ((focus?.first ?: 0) + 1) to p },
+                                onForget = { parking = null; Parking.save(prefs, null) })
+                        } else if (p == null && !navigating && !moving && here != null) {
+                            Text("P  Garer ma trott ici", color = Ui.PhoneColor, fontSize = 15.sp,
+                                modifier = Modifier.neonCard(RoundedCornerShape(20.dp), borderColor = Ui.PhoneColor)
+                                    .clickable { parking = here; Parking.save(prefs, here) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp))
+                        }
+                    },
                     search = {
                         SearchPanel(
                             start = startPlace,
@@ -354,6 +402,10 @@ private fun NavScreen(
     showBottom: Boolean,
     sheetOpen: Boolean,
     recenter: Int,
+    rain: String?,
+    parking: RoutingClient.Point?,
+    focus: Pair<Int, RoutingClient.Point>?,
+    overlay: @Composable () -> Unit,
     onOpenSheet: () -> Unit,
     onCloseSheet: () -> Unit,
     onGo: () -> Unit,
@@ -376,6 +428,8 @@ private fun NavScreen(
                 modifier = Modifier.fillMaxSize(),
                 bottomInsetPx = if (sheetOpen && !navigating) sheetHeight else 0,
                 recenter = recenter,
+                parking = parking,
+                focus = focus,
             )
         }
 
@@ -384,10 +438,14 @@ private fun NavScreen(
             Box(Modifier.fillMaxWidth().padding(8.dp)) { ManeuverCard(route, progress, destination) }
         }
 
-        // En bas : vitesse, musique, puis la loupe (ou la croix pendant le trajet)
-        if (!sheetOpen) {
+        // En bas : bilan / pluie / trott garée, puis vitesse, musique, et la loupe (ou la croix)
+        if (!sheetOpen) Column(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            overlay()
             Row(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -409,7 +467,7 @@ private fun NavScreen(
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { sheetHeight = it.height },
         ) {
-            SearchSheet(route, status, moving, destination, search, onClose = onCloseSheet, onGo = onGo)
+            SearchSheet(route, status, moving, destination, rain, search, onClose = onCloseSheet, onGo = onGo)
         }
     }
 }
@@ -442,6 +500,7 @@ private fun SearchSheet(
     status: String,
     moving: Boolean,
     destination: String?,
+    rain: String?,
     search: @Composable () -> Unit,
     onClose: () -> Unit,
     onGo: () -> Unit,
@@ -476,6 +535,7 @@ private fun SearchSheet(
             Text("%d %% sur piste cyclable%s".format((route.cyclewayShare * 100).toInt(),
                 destination?.let { " · vers $it" } ?: ""),
                 color = Ui.TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            rain?.let { RainChip(it) }
             Box(
                 modifier = Modifier.fillMaxWidth().height(60.dp)
                     .clip(RoundedCornerShape(30.dp)).background(Ui.Accent)
@@ -676,6 +736,8 @@ private fun SettingsScreen(
         }
         Text("Serveur en ligne : il marche partout, en 4G comme en Wi-Fi. Serveur local (ton PC) : seulement sur le même Wi-Fi, par exemple http://192.168.1.23:8989",
             color = Ui.TextDim, fontSize = 14.sp)
+        val (km, trips) = TripStats.totals(LocalContext.current.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+        Text("Compteur : %.1f km en %d trajet%s".format(km, trips, if (trips > 1) "s" else ""), color = Ui.TextDim, fontSize = 15.sp)
         UpdateSection()
         Spacer(Modifier.weight(1f))
         Text("TrottPlay ${BuildConfig.VERSION_NAME}", color = Ui.TextDim, fontSize = 13.sp)

@@ -117,3 +117,14 @@ verrouillage en roulant, mode économie de batterie.
   `trottplay.apk` (avec la clé TrottPlay) et ouvre l'installeur d'Android. Le workflow « APK Android »
   dépose chaque nouvel APK sur le VPS (`/opt/trottplay/app/`), servi par Caddy. Le numéro de version
   augmente tout seul à chaque fabrication (`100 + numéro du build GitHub`).
+
+## Version 0.6 : trott garée, bilan du trajet, alerte pluie
+
+- `Extras.kt` regroupe les trois fonctions :
+  - `Parking` : la position de la trott est notée à la fin de chaque trajet (ou avec « Garer ma trott ici »).
+    Elle s'affiche sur la carte (rond cyan « P ») et dans une pastille avec la distance.
+  - `TripStats` : additionne la distance réellement parcourue (GPS), le temps, la vitesse moyenne et
+    maximale. Un bilan s'affiche à l'arrivée ; le total de tous les trajets est dans Réglages.
+  - `Weather` : prévisions de pluie minute par minute d'Open-Meteo (gratuit, sans compte). Seule une
+    position arrondie à ~1 km est envoyée. Vérifié au départ puis toutes les 10 minutes en roulant,
+    avec une annonce vocale si la pluie arrive.

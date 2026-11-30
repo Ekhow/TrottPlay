@@ -59,6 +59,10 @@ fun TrottMap(
     bottomInsetPx: Int = 0,
     /** Change de valeur quand on appuie sur l'onglet Plans : la carte revient sur ta position. */
     recenter: Int = 0,
+    /** Où la trott est garée (rond cyan marqué P). */
+    parking: RoutingClient.Point? = null,
+    /** Point à montrer (compteur, point) : la carte s'y déplace quand le compteur change. */
+    focus: Pair<Int, RoutingClient.Point>? = null,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -95,6 +99,21 @@ fun TrottMap(
                         PropertyFactory.lineWidth(7f),
                         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                    ))
+                    s.addSource(GeoJsonSource("parking"))
+                    s.addLayer(CircleLayer("parking-dot", "parking").withProperties(
+                        PropertyFactory.circleColor("#22E3FF"),
+                        PropertyFactory.circleRadius(13f),
+                        PropertyFactory.circleStrokeColor("#000000"),
+                        PropertyFactory.circleStrokeWidth(2f),
+                    ))
+                    s.addLayer(SymbolLayer("parking-p", "parking").withProperties(
+                        PropertyFactory.textField("P"),
+                        PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+                        PropertyFactory.textSize(16f),
+                        PropertyFactory.textColor("#000000"),
+                        PropertyFactory.textAllowOverlap(true),
+                        PropertyFactory.textIgnorePlacement(true),
                     ))
                     s.addSource(GeoJsonSource("me"))
                     s.addLayer(CircleLayer("me-dot", "me").withProperties(
@@ -148,6 +167,20 @@ fun TrottMap(
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 15.0))
             centeredOnce = true
         }
+    }
+
+    // Trott garée
+    LaunchedEffect(parking, style) {
+        val s = style ?: return@LaunchedEffect
+        val src = s.getSource("parking") as? GeoJsonSource ?: return@LaunchedEffect
+        if (parking == null) src.setGeoJson("""{"type":"FeatureCollection","features":[]}""")
+        else src.setGeoJson(pointJson(parking.lon, parking.lat))
+    }
+
+    // Aller voir un point (ex. : la trott garée)
+    LaunchedEffect(focus, map) {
+        val (_, p) = focus ?: return@LaunchedEffect
+        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.lat, p.lon), 17.0), 700)
     }
 
     // Recentrage demandé (appui sur l'onglet Plans)
