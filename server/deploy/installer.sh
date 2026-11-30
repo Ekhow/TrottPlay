@@ -44,6 +44,9 @@ if [ ! -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
   sed "s#__DOMAIN__#$DOMAIN#g" deploy/nginx-http.conf > "$SITE"
   ln -sf "$SITE" /etc/nginx/sites-enabled/trottplay
   recharger_nginx
+  # Un autre certbot (renouvellement automatique des sites clients) peut tourner en même
+  # temps : on attend qu'il ait fini, jusqu'à 10 minutes.
+  for i in $(seq 1 40); do pgrep -x certbot > /dev/null || break; echo "certbot occupé, on attend..."; sleep 15; done
   certbot certonly --webroot -w /var/www/trottplay-acme -d "$DOMAIN" \
     --non-interactive --agree-tos --register-unsafely-without-email \
     --deploy-hook "systemctl reload nginx"
@@ -53,3 +56,13 @@ chmod 600 "$SITE"
 ln -sf "$SITE" /etc/nginx/sites-enabled/trottplay
 recharger_nginx
 echo "Serveur TrottPlay en ligne : https://${DOMAIN}"
+
+# Contrôle : les autres sites du VPS répondent toujours (pour info, ne bloque pas)
+echo "== Sites du VPS (code HTTP)"
+for f in /etc/nginx/sites-enabled/*; do
+  [ "$(basename "$f")" = trottplay ] && continue
+  for d in $(grep -ho 'server_name[^;]*' "$f" | sed 's/server_name//' | tr ' ' '\n' | grep '\.' | sort -u); do
+    code=$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve "$d:443:127.0.0.1" "https://$d/" || echo "erreur")
+    echo "$d : $code"
+  done
+done
