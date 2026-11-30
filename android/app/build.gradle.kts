@@ -18,7 +18,7 @@ android {
         versionCode = 100 + (build ?: 0)
         versionName = "0.5" + (build?.let { ".$it" } ?: "-local")
 
-        // Adresse du serveur en ligne et clé d'accès, fournies par GitHub au moment
+        // Adresse du serveur en ligne (VPS, en service depuis le 30/11) et clé d'accès, fournies par GitHub au moment
         // de fabriquer l'APK (jamais écrites dans le code). Vides en local.
         val server = System.getenv("TROTTPLAY_SERVER") ?: ""
         val key = System.getenv("TROTTPLAY_KEY") ?: ""
