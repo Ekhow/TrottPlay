@@ -25,6 +25,9 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.BackgroundLayer
 import org.maplibre.android.style.layers.FillExtrusionLayer
@@ -63,6 +66,8 @@ fun TrottMap(
     parking: RoutingClient.Point? = null,
     /** Point à montrer (compteur, point) : la carte s'y déplace quand le compteur change. */
     focus: Pair<Int, RoutingClient.Point>? = null,
+    /** Dessin de la trottinette choisie dans Réglages. */
+    scooterIcon: Int = R.drawable.scooter_double,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -70,6 +75,7 @@ fun TrottMap(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var centeredOnce by remember { mutableStateOf(false) }
+    var heading by remember { mutableStateOf(0.0) }
 
     val mapView = remember {
         // Mode TextureView : la carte se dessine comme une vue normale (coins arrondis,
@@ -116,11 +122,21 @@ fun TrottMap(
                         PropertyFactory.textIgnorePlacement(true),
                     ))
                     s.addSource(GeoJsonSource("me"))
+                    // Halo vert sous la trottinette
                     s.addLayer(CircleLayer("me-dot", "me").withProperties(
                         PropertyFactory.circleColor("#30FF9A"),
-                        PropertyFactory.circleRadius(9f),
-                        PropertyFactory.circleStrokeColor("#000000"),
-                        PropertyFactory.circleStrokeWidth(3f),
+                        PropertyFactory.circleRadius(22f),
+                        PropertyFactory.circleOpacity(0.25f),
+                        PropertyFactory.circleBlur(0.8f),
+                    ))
+                    // Ta trottinette, tournée dans le sens de la marche, couchée avec la carte (effet 3D)
+                    s.addLayer(SymbolLayer("me-scooter", "me").withProperties(
+                        PropertyFactory.iconImage("scooter"),
+                        PropertyFactory.iconRotate(Expression.get("bearing")),
+                        PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                        PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                        PropertyFactory.iconAllowOverlap(true),
+                        PropertyFactory.iconIgnorePlacement(true),
                     ))
                     style = s
                 }
@@ -154,7 +170,8 @@ fun TrottMap(
     LaunchedEffect(location, style, follow) {
         val s = style ?: return@LaunchedEffect
         val loc = location ?: return@LaunchedEffect
-        (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(loc.longitude, loc.latitude))
+        if (loc.hasBearing() && loc.speed > 1.5f) heading = loc.bearing.toDouble()
+        (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(loc.longitude, loc.latitude, heading))
         if (follow) {
             val camera = CameraPosition.Builder()
                 .target(LatLng(loc.latitude, loc.longitude))
@@ -167,6 +184,14 @@ fun TrottMap(
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 15.0))
             centeredOnce = true
         }
+    }
+
+    // Image de la trottinette (change si on choisit un autre modèle)
+    LaunchedEffect(scooterIcon, style) {
+        val s = style ?: return@LaunchedEffect
+        val d = ContextCompat.getDrawable(context, scooterIcon) ?: return@LaunchedEffect
+        val px = (64 * context.resources.displayMetrics.density).toInt()
+        s.addImage("scooter", d.toBitmap(px, px))
     }
 
     // Trott garée
@@ -219,10 +244,10 @@ fun TrottMap(
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
-private fun pointJson(lon: Double, lat: Double): String =
+private fun pointJson(lon: Double, lat: Double, bearing: Double = 0.0): String =
     JSONObject()
         .put("type", "Feature")
-        .put("properties", JSONObject())
+        .put("properties", JSONObject().put("bearing", bearing))
         .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(lon).put(lat)))
         .toString()
 

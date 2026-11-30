@@ -160,6 +160,8 @@ fun Dashboard() {
     // Alerte accident : null = rien, false = vraie alerte, true = test depuis Réglages
     var sos by remember { mutableStateOf<Boolean?>(null) }
     CrashDetector(enabled = Sos.enabled(prefs) && sos == null, location = location) { sos = false }
+    // Modèle de trottinette affiché sur la carte
+    var scooter by remember { mutableStateOf(Scooters.load(prefs)) }
     // Trott garée, bilan du trajet, alerte pluie
     var parking by remember { mutableStateOf(Parking.load(prefs)) }
     val stats = remember { TripStats() }
@@ -310,6 +312,7 @@ fun Dashboard() {
                     rain = rainText,
                     parking = parking,
                     focus = focus,
+                    scooterIcon = scooter.type.drawable,
                     overlay = {
                         summary?.let { TripSummaryCard(it) { summary = null } }
                         if (!navigating) rainText?.let { RainChip(it) }
@@ -359,6 +362,7 @@ fun Dashboard() {
                     },
                     prefs = prefs,
                     onTestSos = { sos = true },
+                    onScooterChange = { scooter = it },
                 )
             }
     }
@@ -418,6 +422,7 @@ private fun NavScreen(
     rain: String?,
     parking: RoutingClient.Point?,
     focus: Pair<Int, RoutingClient.Point>?,
+    scooterIcon: Int,
     overlay: @Composable () -> Unit,
     onOpenSheet: () -> Unit,
     onCloseSheet: () -> Unit,
@@ -443,6 +448,7 @@ private fun NavScreen(
                 recenter = recenter,
                 parking = parking,
                 focus = focus,
+                scooterIcon = scooterIcon,
             )
         }
 
@@ -723,6 +729,7 @@ private fun SettingsScreen(
     onVoiceChange: (Boolean) -> Unit,
     prefs: android.content.SharedPreferences,
     onTestSos: () -> Unit,
+    onScooterChange: (ScooterModel) -> Unit,
 ) {
     var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
     var voice by remember { mutableStateOf(voiceOn) }
@@ -753,6 +760,7 @@ private fun SettingsScreen(
             color = Ui.TextDim, fontSize = 14.sp)
         val (km, trips) = TripStats.totals(LocalContext.current.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
         Text("Compteur : %.1f km en %d trajet%s".format(km, trips, if (trips > 1) "s" else ""), color = Ui.TextDim, fontSize = 15.sp)
+        ScooterPicker(prefs, onScooterChange)
         SosSettings(prefs, onTest = onTestSos)
         UpdateSection()
         Spacer(Modifier.weight(1f))
