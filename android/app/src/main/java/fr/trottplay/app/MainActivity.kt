@@ -154,6 +154,9 @@ fun Dashboard() {
             .putBoolean(KEY_TRIP_ACTIVE, !searching && endPlace != null)
             .apply()
     }
+    // Appels : écoute du téléphone (relancée quand on accorde les autorisations)
+    var callPermTick by remember { mutableStateOf(0) }
+    val call = rememberCallState(callPermTick)
     // Trott garée, bilan du trajet, alerte pluie
     var parking by remember { mutableStateOf(Parking.load(prefs)) }
     val stats = remember { TripStats() }
@@ -338,7 +341,7 @@ fun Dashboard() {
                     onOpenMusic = { tab = Tab.MUSIC },
                 )
                 Tab.MUSIC -> MusicScreen(music, Modifier.fillMaxSize())
-                Tab.PHONE -> ComingSoon("Appels", "Appel entrant en plein écran et favoris en un geste arrivent bientôt.")
+                Tab.PHONE -> PhoneScreen(prefs, moving) { callPermTick++ }
                 Tab.SETTINGS -> SettingsScreen(
                     serverUrl = serverUrl,
                     voiceOn = voice.enabled,
@@ -355,6 +358,7 @@ fun Dashboard() {
             }
     }
 
+    Box(Modifier.fillMaxSize()) {
     if (landscape) {
         // Paysage : onglets à gauche, contenu au centre, vitesse et musique à droite
         Row(
@@ -378,6 +382,9 @@ fun Dashboard() {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp)) { content() }
             Dock(current = tab, onSelect = selectTab, navigating = navigating, progress = progress, onRotate = rotate)
         }
+    }
+        // Par-dessus tout : appel entrant en plein écran, ou bandeau « en appel »
+        Box(Modifier.safeDrawingPadding()) { CallOverlay(call) }
     }
 }
 
