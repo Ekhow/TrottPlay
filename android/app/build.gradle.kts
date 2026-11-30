@@ -12,8 +12,8 @@ android {
         applicationId = "fr.trottplay.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3-paysage"
+        versionCode = 4
+        versionName = "0.4-logo"
 
         // Adresse du serveur en ligne et clé d'accès, fournies par GitHub au moment
         // de fabriquer l'APK (jamais écrites dans le code). Vides en local.
