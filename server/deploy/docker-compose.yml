@@ -22,6 +22,7 @@ services:
       - API_KEY=${API_KEY}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/trottplay/app:/srv/app:ro
       - caddy-data:/data
     depends_on:
       - routage

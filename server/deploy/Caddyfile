@@ -3,7 +3,14 @@
 {$DOMAIN} {
 	@autorise header X-TrottPlay-Key {$API_KEY}
 	handle @autorise {
-		reverse_proxy routage:8989
+		# /app/ : dernière version de l'APK, pour la mise à jour depuis les Réglages
+		handle_path /app/* {
+			root * /srv/app
+			file_server
+		}
+		handle {
+			reverse_proxy routage:8989
+		}
 	}
 	respond "Accès refusé" 403
 }

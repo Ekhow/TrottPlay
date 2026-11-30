@@ -86,8 +86,7 @@ fun MiniPlayer(music: MusicState, onOpen: () -> Unit, modifier: Modifier = Modif
     val np = music.nowPlaying
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(Ui.Radius))
-            .background(Ui.Card)
+            .neonCard()
             .clickable { if (music.hasAccess) onOpen() else openNotificationAccess(context) }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -126,8 +125,7 @@ fun MusicScreen(music: MusicState, modifier: Modifier = Modifier) {
     val np = music.nowPlaying
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(Ui.Radius))
-            .background(Ui.Card)
+            .neonCard()
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -210,7 +208,7 @@ fun MusicPanel(music: MusicState, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val np = music.nowPlaying
     Column(
-        modifier = modifier.clip(RoundedCornerShape(Ui.Radius)).background(Ui.Card).padding(14.dp),
+        modifier = modifier.neonCard().padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -257,7 +255,7 @@ fun RoundButton(symbol: String, size: Dp, color: Color, enabled: Boolean = true,
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(symbol, color = Color.White, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold)
+        Text(symbol, color = Ui.onColor(color), fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -272,6 +270,6 @@ fun PillButton(label: String, enabled: Boolean = true, color: Color = Ui.Accent,
             .padding(horizontal = 28.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = Ui.onColor(color), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -12,8 +12,11 @@ android {
         applicationId = "fr.trottplay.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4-logo"
+        // Numéro de version automatique : chaque APK fabriqué par GitHub a un numéro plus grand,
+        // ce qui permet à l'app de savoir qu'une mise à jour existe.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        versionCode = 100 + (build ?: 0)
+        versionName = "0.5" + (build?.let { ".$it" } ?: "-local")
 
         // Adresse du serveur en ligne et clé d'accès, fournies par GitHub au moment
         // de fabriquer l'APK (jamais écrites dans le code). Vides en local.

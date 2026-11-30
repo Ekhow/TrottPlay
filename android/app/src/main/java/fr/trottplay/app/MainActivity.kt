@@ -1,6 +1,8 @@
 package fr.trottplay.app
 
 import android.Manifest
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
@@ -16,6 +18,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +47,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,8 +76,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
+        // Remet l'orientation choisie avec le bouton ⟳ (portrait ou paysage)
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_ORIENTATION, -99)
+            .takeIf { it != -99 }?.let { requestedOrientation = it }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Ui.Accent)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Ui.Accent, onPrimary = Color.Black)) {
                 Dashboard()
             }
         }
@@ -81,6 +90,7 @@ class MainActivity : ComponentActivity() {
 private const val PREFS = "trottplay"
 private const val KEY_SERVER = "server_url"
 private const val KEY_VOICE = "voice"
+private const val KEY_ORIENTATION = "orientation"
 
 /** Serveur en ligne (VPS) si l'APK a été fabriqué par GitHub, sinon un exemple d'adresse locale. */
 private val DEFAULT_SERVER = BuildConfig.SERVER_URL.ifBlank { "http://192.168.1.10:8989" }
@@ -193,6 +203,13 @@ fun Dashboard() {
     }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Bouton ⟳ : bascule entre portrait et paysage, et s'en souvient
+    val rotate: () -> Unit = {
+        val next = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        (context as? Activity)?.requestedOrientation = next
+        prefs.edit().putInt(KEY_ORIENTATION, next).apply()
+    }
 
     // Le contenu de l'onglet choisi (Plans, Musique, Appels, Réglages)
     val content: @Composable () -> Unit = {
@@ -243,9 +260,9 @@ fun Dashboard() {
     if (landscape) {
         // Paysage : onglets à gauche, contenu au centre, vitesse et musique à droite
         Row(
-            modifier = Modifier.fillMaxSize().background(Ui.Background).safeDrawingPadding(),
+            modifier = Modifier.fillMaxSize().neonGrid().safeDrawingPadding(),
         ) {
-            Sidebar(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress)
+            Sidebar(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress, onRotate = rotate)
             Box(modifier = Modifier.weight(1.7f).fillMaxHeight().padding(8.dp)) { content() }
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, end = 8.dp, bottom = 8.dp),
@@ -258,10 +275,10 @@ fun Dashboard() {
     } else {
         // Portrait : contenu plein écran, dock en bas
         Column(
-            modifier = Modifier.fillMaxSize().background(Ui.Background).safeDrawingPadding(),
+            modifier = Modifier.fillMaxSize().neonGrid().safeDrawingPadding(),
         ) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp)) { content() }
-            Dock(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress)
+            Dock(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress, onRotate = rotate)
         }
     }
 }
@@ -295,7 +312,7 @@ private fun NavScreen(
         )
 
         // En haut : la recherche, ou la prochaine manœuvre pendant le trajet
-        Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
             if (!navigating || route == null) {
                 FloatingCard {
                     if (moving) {
@@ -330,37 +347,45 @@ private fun NavScreen(
     }
 }
 
-/** Carte de manœuvre : pastille avec flèche géante, distance, consigne, puis le reste du trajet. */
+/**
+ * Bandeau de manœuvre, volontairement compact pour laisser de la place à la carte :
+ * flèche, distance et rue sur une seule ligne, temps restant à droite.
+ */
 @Composable
 private fun ManeuverCard(route: RoutingClient.Route, progress: Navigator.Progress?, destination: String?) {
     val next = progress?.next
-    FloatingCard {
+    Row(
+        modifier = Modifier.fillMaxWidth().neonCard(RoundedCornerShape(18.dp)).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         when {
             progress == null || next == null -> {
-                Text("%.1f km · %d min".format(route.distanceMeters / 1000, route.durationMinutes.toInt()),
-                    color = Ui.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text("%d %% sur piste cyclable · vers %s".format((route.cyclewayShare * 100).toInt(), destination ?: "destination"),
-                    color = Ui.Good, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            progress.arrived -> Text("⚑  Arrivé !", color = Ui.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            else -> {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier.size(84.dp).clip(RoundedCornerShape(20.dp)).background(Ui.Good),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(Navigator.arrow(next.sign), color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Bold) }
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(Navigator.formatDistance(progress.distanceToNext),
-                            color = Ui.Text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                        Text(next.street.ifBlank { next.text }, color = Ui.Text, fontSize = 18.sp,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+                Column(Modifier.padding(horizontal = 6.dp)) {
+                    Text("%.1f km · %d min".format(route.distanceMeters / 1000, route.durationMinutes.toInt()),
+                        color = Ui.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("%d %% sur piste cyclable · vers %s".format((route.cyclewayShare * 100).toInt(), destination ?: "destination"),
+                        color = Ui.Good, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.height(8.dp))
+            }
+            progress.arrived -> Text("⚑  Arrivé !", color = Ui.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 6.dp))
+            else -> {
+                Box(
+                    modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(Ui.Good),
+                    contentAlignment = Alignment.Center,
+                ) { Text(Navigator.arrow(next.sign), color = Color.Black, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(Navigator.formatDistance(progress.distanceToNext),
+                        color = Ui.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(next.street.ifBlank { next.text }, color = Ui.TextDim, fontSize = 14.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 val minutesLeft = (progress.remaining / route.distanceMeters.coerceAtLeast(1.0) * route.durationMinutes).toInt()
-                Text("Arrivée dans $minutesLeft min · ${Navigator.formatDistance(progress.remaining)}",
-                    color = Ui.TextDim, fontSize = 15.sp)
+                Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 4.dp)) {
+                    Text("$minutesLeft min", color = Ui.Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(Navigator.formatDistance(progress.remaining), color = Ui.TextDim, fontSize = 12.sp)
+                }
             }
         }
     }
@@ -369,7 +394,7 @@ private fun ManeuverCard(route: RoutingClient.Route, progress: Navigator.Progres
 @Composable
 private fun SpeedBadge(kmh: Int) {
     Box(
-        modifier = Modifier.size(84.dp).clip(CircleShape).background(Ui.Card),
+        modifier = Modifier.size(84.dp).neonCard(CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -384,15 +409,14 @@ fun FloatingCard(modifier: Modifier = Modifier, content: @Composable () -> Unit)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Ui.Radius))
-            .background(Ui.Card)
+            .neonCard()
             .padding(16.dp),
     ) { content() }
 }
 
 /** Le dock du bas : l'heure, puis les grosses icônes des « apps ». */
 @Composable
-private fun Dock(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, progress: Navigator.Progress?) {
+private fun Dock(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, progress: Navigator.Progress?, onRotate: () -> Unit) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(10_000) } }
     Row(
@@ -408,12 +432,13 @@ private fun Dock(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, pro
             }
         }
         Tab.entries.forEach { t -> TabIcon(t, t == current) { onSelect(t) } }
+        RotateButton(onRotate)
     }
 }
 
 /** Barre d'onglets verticale du mode paysage : l'heure puis les icônes. */
 @Composable
-private fun Sidebar(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, progress: Navigator.Progress?) {
+private fun Sidebar(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, progress: Navigator.Progress?, onRotate: () -> Unit) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(10_000) } }
     Column(
@@ -427,7 +452,17 @@ private fun Sidebar(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, 
                 color = Ui.TextDim, fontSize = 12.sp, maxLines = 1)
         }
         Tab.entries.forEach { t -> TabIcon(t, t == current) { onSelect(t) } }
+        RotateButton(onRotate)
     }
+}
+
+/** Petit bouton rond ⟳ pour passer du portrait au paysage (et inversement). */
+@Composable
+private fun RotateButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(44.dp).neonCard(CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text("⟳", color = Ui.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
 }
 
 /** Une icône d'onglet : carré arrondi coloré, avec un trait sous l'onglet actif. */
@@ -435,13 +470,20 @@ private fun Sidebar(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, 
 private fun TabIcon(t: Tab, selected: Boolean, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            modifier = Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(t.color).clickable(onClick = onClick),
+            modifier = Modifier.size(60.dp)
+                .neonCard(
+                    RoundedCornerShape(16.dp),
+                    borderColor = if (selected) t.color else t.color.copy(alpha = 0.45f),
+                    borderWidth = if (selected) 2.dp else 1.dp,
+                    fill = if (selected) t.color.copy(alpha = 0.18f) else Ui.Card,
+                )
+                .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
-        ) { Text(t.symbol, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+        ) { Text(t.symbol, color = t.color, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
         Box(
             modifier = Modifier.padding(top = 4.dp).size(width = 18.dp, height = 3.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) Ui.Text else Color.Transparent),
+                .background(if (selected) t.color else Color.Transparent),
         )
     }
 }
@@ -450,7 +492,7 @@ private fun TabIcon(t: Tab, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun SpeedPanel(kmh: Int, progress: Navigator.Progress?, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.clip(RoundedCornerShape(Ui.Radius)).background(Ui.Card).padding(14.dp),
+        modifier = modifier.neonCard().padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -474,7 +516,7 @@ private fun SettingsScreen(
     var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
     var voice by remember { mutableStateOf(voiceOn) }
     Column(
-        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Ui.Radius)).background(Ui.Card).padding(20.dp),
+        modifier = Modifier.fillMaxSize().neonCard().padding(20.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Réglages", color = Ui.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -498,6 +540,7 @@ private fun SettingsScreen(
         }
         Text("Serveur en ligne : il marche partout, en 4G comme en Wi-Fi. Serveur local (ton PC) : seulement sur le même Wi-Fi, par exemple http://192.168.1.23:8989",
             color = Ui.TextDim, fontSize = 14.sp)
+        UpdateSection()
         Spacer(Modifier.weight(1f))
         Text("TrottPlay ${BuildConfig.VERSION_NAME}", color = Ui.TextDim, fontSize = 13.sp)
     }
@@ -506,7 +549,7 @@ private fun SettingsScreen(
 @Composable
 private fun ComingSoon(title: String, text: String) {
     Column(
-        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Ui.Radius)).background(Ui.Card).padding(24.dp),
+        modifier = Modifier.fillMaxSize().neonCard().padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -540,4 +583,56 @@ private fun startGps(manager: LocationManager, listener: LocationListener) {
             manager.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
         }
     }
+}
+
+/** Réglages > Mise à jour : vérifie s'il y a une nouvelle version et l'installe. */
+@Composable
+private fun UpdateSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var found by remember { mutableStateOf<Updater.Release?>(null) }
+
+    Text("Mise à jour", color = Ui.Text, fontSize = 18.sp)
+    if (!Updater.available) {
+        Text("Disponible une fois le serveur en ligne installé sur ton VPS.", color = Ui.TextDim, fontSize = 14.sp)
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val release = found
+        if (release == null) {
+            PillButton("Rechercher une mise à jour", enabled = !busy) {
+                busy = true; message = "Recherche..."
+                scope.launch {
+                    message = try {
+                        val r = Updater.latest()
+                        if (r.code > BuildConfig.VERSION_CODE) { found = r; "Nouvelle version ${r.name} disponible." }
+                        else "Tu as déjà la dernière version."
+                    } catch (e: Exception) { "Impossible de vérifier : ${e.message ?: "serveur injoignable"}" }
+                    busy = false
+                }
+            }
+        } else {
+            PillButton("Installer ${release.name}", enabled = !busy) {
+                if (!Updater.canInstall(context)) {
+                    message = "Autorise TrottPlay à installer des applis, puis appuie à nouveau sur Installer."
+                    Updater.openInstallPermission(context)
+                    return@PillButton
+                }
+                busy = true; message = "Téléchargement..."
+                scope.launch {
+                    try {
+                        val apk = Updater.download(context) { p -> message = "Téléchargement... ${(p * 100).toInt()} %" }
+                        message = "Téléchargé. Confirme l'installation."
+                        Updater.install(context, apk)
+                    } catch (e: Exception) {
+                        message = "Échec du téléchargement : ${e.message ?: "erreur réseau"}"
+                    }
+                    busy = false
+                }
+            }
+        }
+    }
+    if (message.isNotBlank()) Text(message, color = Ui.TextDim, fontSize = 14.sp)
 }

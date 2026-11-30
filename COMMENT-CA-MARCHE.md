@@ -101,3 +101,19 @@ avec, il faudra plus tard installer le serveur sur une petite machine en ligne.
 
 Guidage vocal tour par tour, bandeau « prochaine manœuvre », musique, appels,
 verrouillage en roulant, mode économie de batterie.
+
+## Version 0.5 : style « Grille verte », mise à jour intégrée
+
+- `Ui.kt` : la nouvelle palette (fond noir, néon vert `#30FF9A`, touches cyan et rose), plus deux
+  outils de dessin : `neonCard()` (carte noire avec liseré lumineux) et `neonGrid()` (la grille verte
+  en perspective au fond de l'écran, comme sur le logo).
+- `TrottMap.kt` : `neonTheme()` repeint la carte OpenFreeMap en sombre (fond noir, routes vert éteint,
+  noms de rues vert clair). Le trajet est tracé en vert avec un halo flou.
+- Logo : `ic_launcher_background.xml` (fond noir + grille) et `ic_launcher_foreground.xml`
+  (trottinette néon ; le halo est imité par plusieurs traits de plus en plus larges et transparents).
+- Bouton ⟳ dans le dock / la barre latérale : bascule portrait ↔ paysage et s'en souvient.
+- Bandeau de trajet compact : flèche, distance et rue sur une seule ligne, temps restant à droite.
+- `Updater.kt` + Réglages > Mise à jour : l'app lit `https://<serveur>/app/version.json`, télécharge
+  `trottplay.apk` (avec la clé TrottPlay) et ouvre l'installeur d'Android. Le workflow « APK Android »
+  dépose chaque nouvel APK sur le VPS (`/opt/trottplay/app/`), servi par Caddy. Le numéro de version
+  augmente tout seul à chaque fabrication (`100 + numéro du build GitHub`).

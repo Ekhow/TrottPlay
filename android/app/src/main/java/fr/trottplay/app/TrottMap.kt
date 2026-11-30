@@ -25,7 +25,13 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.BackgroundLayer
+import org.maplibre.android.style.layers.FillExtrusionLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.HillshadeLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.RasterLayer
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
@@ -66,18 +72,28 @@ fun TrottMap(
                     true
                 }
                 m.setStyle(Style.Builder().fromUri(MAP_STYLE)) { s ->
+                    neonTheme(s)
                     s.addSource(GeoJsonSource("route"))
+                    // Halo flou sous le trajet, pour l'effet néon
+                    s.addLayer(LineLayer("route-glow", "route").withProperties(
+                        PropertyFactory.lineColor("#30FF9A"),
+                        PropertyFactory.lineWidth(22f),
+                        PropertyFactory.lineBlur(14f),
+                        PropertyFactory.lineOpacity(0.55f),
+                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                    ))
                     s.addLayer(LineLayer("route-line", "route").withProperties(
-                        PropertyFactory.lineColor("#1E88E5"),
-                        PropertyFactory.lineWidth(8f),
+                        PropertyFactory.lineColor("#30FF9A"),
+                        PropertyFactory.lineWidth(7f),
                         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
                     ))
                     s.addSource(GeoJsonSource("me"))
                     s.addLayer(CircleLayer("me-dot", "me").withProperties(
-                        PropertyFactory.circleColor("#1E88E5"),
+                        PropertyFactory.circleColor("#30FF9A"),
                         PropertyFactory.circleRadius(9f),
-                        PropertyFactory.circleStrokeColor("#FFFFFF"),
+                        PropertyFactory.circleStrokeColor("#000000"),
                         PropertyFactory.circleStrokeWidth(3f),
                     ))
                     style = s
@@ -161,4 +177,49 @@ private fun lineJson(points: List<RoutingClient.Point>): String {
         .put("properties", JSONObject())
         .put("geometry", JSONObject().put("type", "LineString").put("coordinates", coords))
         .toString()
+}
+
+/**
+ * Repeint la carte dans la direction artistique « Grille verte » : fond noir, eau vert très
+ * sombre, routes en vert éteint, noms de rues en vert clair. On part du style « liberty »
+ * d'OpenFreeMap et on change ses couleurs couche par couche.
+ */
+private fun neonTheme(style: Style) {
+    for (layer in style.layers) {
+        val id = layer.id
+        when (layer) {
+            is BackgroundLayer -> layer.setProperties(PropertyFactory.backgroundColor("#030806"))
+            is FillLayer -> layer.setProperties(
+                PropertyFactory.fillPattern(null as String?),
+                PropertyFactory.fillColor(
+                    when {
+                        "water" in id -> "#04201A"
+                        "building" in id -> "#0C1814"
+                        "park" in id || "wood" in id || "grass" in id || "landcover" in id -> "#06140E"
+                        else -> "#050C09"
+                    }
+                ),
+            )
+            is FillExtrusionLayer -> layer.setProperties(PropertyFactory.fillExtrusionColor("#0C1814"))
+            is LineLayer -> layer.setProperties(
+                PropertyFactory.lineColor(
+                    when {
+                        "cycleway" in id || "bicycle" in id -> "#1E8F5A"
+                        "water" in id || "river" in id -> "#0A3A2E"
+                        "casing" in id -> "#050C09"
+                        "boundary" in id || "admin" in id -> "#1A3328"
+                        else -> "#1B3A2D"
+                    }
+                ),
+                PropertyFactory.linePattern(null as String?),
+            )
+            is SymbolLayer -> layer.setProperties(
+                PropertyFactory.textColor("#9FE8C4"),
+                PropertyFactory.textHaloColor("#000000"),
+                PropertyFactory.iconOpacity(0.6f),
+            )
+            is RasterLayer -> layer.setProperties(PropertyFactory.rasterOpacity(0.15f))
+            is HillshadeLayer -> layer.setProperties(PropertyFactory.hillshadeShadowColor("#000000"))
+        }
+    }
 }

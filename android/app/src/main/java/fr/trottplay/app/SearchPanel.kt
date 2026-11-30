@@ -88,7 +88,7 @@ fun SearchPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp)
-                    .background(Color(0xFF2C2C2E), RoundedCornerShape(12.dp)),
+                    .background(Ui.CardLight, RoundedCornerShape(12.dp)),
             ) {
                 choices.forEach { place ->
                     Column(

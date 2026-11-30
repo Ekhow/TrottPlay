@@ -1,36 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fond du logo TrottPlay : dégradé bleu nuit vers turquoise. -->
+<!-- Fond du logo TrottPlay « Grille verte » : noir avec une grille néon en perspective. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="linear"
-                android:startX="0"
-                android:startY="0"
-                android:endX="108"
-                android:endY="108">
-                <item android:offset="0" android:color="#FF1E3A8A" />
-                <item android:offset="0.55" android:color="#FF0A84FF" />
-                <item android:offset="1" android:color="#FF22D3B6" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- Reflet brillant en haut à gauche -->
-    <path android:pathData="M0,0h108v108h-108z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="32"
-                android:centerY="16"
-                android:gradientRadius="76">
-                <item android:offset="0" android:color="#47FFFFFF" />
-                <item android:offset="1" android:color="#00FFFFFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
+    <path android:fillColor="#FF020A08" android:pathData="M0,0h108v108h-108z" />
+    <!-- Halo de la grille -->
+    <path android:strokeColor="#2230FF9A" android:strokeWidth="2.6" android:pathData="M0,82 L108,82 M0,88 L108,88 M0,97 L108,97 M0,78 L108,78 M54,78 L54,108 M40,78 L22,108 M68,78 L86,108 M26,78 L-10,108 M82,78 L118,108" />
+    <!-- Grille -->
+    <path android:strokeColor="#9930FF9A" android:strokeWidth="0.8" android:pathData="M0,82 L108,82 M0,88 L108,88 M0,97 L108,97 M0,78 L108,78 M54,78 L54,108 M40,78 L22,108 M68,78 L86,108 M26,78 L-10,108 M82,78 L118,108" />
 </vector>

@@ -10,6 +10,7 @@ if ! command -v docker > /dev/null; then
 fi
 
 cd /opt/trottplay
+mkdir -p app   # APK de mise à jour, déposé par le workflow « APK Android »
 # Le nouveau graphe arrive dans graph-new/ : on le bascule à la place de l'ancien.
 if [ -d graph-new ]; then
   docker compose -f deploy/docker-compose.yml stop routage 2>/dev/null || true
@@ -25,5 +26,7 @@ ENV
 chmod 600 deploy/.env
 
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
+# Recharge Caddy au cas où son fichier de config a changé
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env restart caddy
 rm -rf graph-cache-old
 echo "Serveur TrottPlay en ligne : https://${DOMAIN}"
