@@ -38,10 +38,19 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Semaine en cours
+        id: semaine
+        run: echo "id=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      # La carte est gardée en cache une semaine pour ne pas la retélécharger à chaque fois.
+      - uses: actions/cache@v4
+        with:
+          path: server/data/ile-de-france-latest.osm.pbf
+          key: carte-idf-${{ steps.semaine.outputs.id }}
       - name: Télécharger la carte Île-de-France
         run: |
           mkdir -p data
-          curl -fL --retry 5 -o data/ile-de-france-latest.osm.pbf \
+          [ -f data/ile-de-france-latest.osm.pbf ] || curl -fL --retry 8 --retry-all-errors --retry-delay 15 \
+            -o data/ile-de-france-latest.osm.pbf \
             https://download.geofabrik.de/europe/france/ile-de-france-latest.osm.pbf
       - name: Trajets Andrésy, Conflans, Maurecourt
         run: tests/tester.sh data/ile-de-france-latest.osm.pbf tests/trajets.json

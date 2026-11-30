@@ -43,7 +43,7 @@ jobs:
           mkdir -p data
           curl -fL --retry 5 -o data/graphhopper.jar \
             "https://repo1.maven.org/maven2/com/graphhopper/graphhopper-web/${GH_VERSION}/graphhopper-web-${GH_VERSION}.jar"
-          curl -fL --retry 5 -o data/ile-de-france-latest.osm.pbf \
+          curl -fL --retry 8 --retry-all-errors --retry-delay 15 -o data/ile-de-france-latest.osm.pbf \
             https://download.geofabrik.de/europe/france/ile-de-france-latest.osm.pbf
 
       - name: Calculer le graphe
