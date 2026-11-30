@@ -157,6 +157,9 @@ fun Dashboard() {
     // Appels : écoute du téléphone (relancée quand on accorde les autorisations)
     var callPermTick by remember { mutableStateOf(0) }
     val call = rememberCallState(callPermTick)
+    // Alerte accident : null = rien, false = vraie alerte, true = test depuis Réglages
+    var sos by remember { mutableStateOf<Boolean?>(null) }
+    CrashDetector(enabled = Sos.enabled(prefs) && sos == null, location = location) { sos = false }
     // Trott garée, bilan du trajet, alerte pluie
     var parking by remember { mutableStateOf(Parking.load(prefs)) }
     val stats = remember { TripStats() }
@@ -354,6 +357,8 @@ fun Dashboard() {
                         voice.enabled = it
                         prefs.edit().putBoolean(KEY_VOICE, it).apply()
                     },
+                    prefs = prefs,
+                    onTestSos = { sos = true },
                 )
             }
     }
@@ -385,6 +390,7 @@ fun Dashboard() {
     }
         // Par-dessus tout : appel entrant en plein écran, ou bandeau « en appel »
         Box(Modifier.safeDrawingPadding()) { CallOverlay(call) }
+        sos?.let { test -> SosOverlay(test, prefs, location, voice) { sos = null } }
     }
 }
 
@@ -715,6 +721,8 @@ private fun SettingsScreen(
     locked: Boolean,
     onServerChange: (String) -> Unit,
     onVoiceChange: (Boolean) -> Unit,
+    prefs: android.content.SharedPreferences,
+    onTestSos: () -> Unit,
 ) {
     var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
     var voice by remember { mutableStateOf(voiceOn) }
@@ -745,6 +753,7 @@ private fun SettingsScreen(
             color = Ui.TextDim, fontSize = 14.sp)
         val (km, trips) = TripStats.totals(LocalContext.current.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
         Text("Compteur : %.1f km en %d trajet%s".format(km, trips, if (trips > 1) "s" else ""), color = Ui.TextDim, fontSize = 15.sp)
+        SosSettings(prefs, onTest = onTestSos)
         UpdateSection()
         Spacer(Modifier.weight(1f))
         Text("TrottPlay ${BuildConfig.VERSION_NAME}", color = Ui.TextDim, fontSize = 13.sp)
