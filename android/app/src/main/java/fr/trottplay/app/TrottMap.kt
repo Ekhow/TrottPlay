@@ -144,7 +144,7 @@ fun TrottMap(
                 .tilt(30.0)
                 .build()
             map?.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
-        } else if (!centeredOnce) {
+        } else if (!centeredOnce && route == null) {  // avec un trajet, on cadre le trajet
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 15.0))
             centeredOnce = true
         }
@@ -178,7 +178,9 @@ fun TrottMap(
         }.build()
         if (follow) return@LaunchedEffect  // en guidage, la caméra suit la position
         val pad = 80
-        map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad, pad, pad, pad + bottomInsetPx))
+        // Le volet ne doit pas cacher plus que les deux tiers de la carte
+        val maxInset = (mapView.height * 2 / 3 - pad).coerceAtLeast(0)
+        map?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad, pad, pad, pad + bottomInsetPx.coerceAtMost(maxInset)))
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)

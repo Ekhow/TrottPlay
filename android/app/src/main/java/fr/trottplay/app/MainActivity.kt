@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -363,15 +365,19 @@ private fun NavScreen(
     // Hauteur du volet de recherche, pour cadrer le trajet dans la partie visible de la carte
     var sheetHeight by remember { mutableStateOf(0) }
     Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Ui.Radius))) {
-        TrottMap(
-            location = location,
-            route = route,
-            follow = follow,
-            onLongPress = onLongPress,
-            modifier = Modifier.fillMaxSize(),
-            bottomInsetPx = if (sheetOpen && !navigating) sheetHeight else 0,
-            recenter = recenter,
-        )
+        // La carte est recréée à chaque nouveau trajet : c'est ce qui se passait en tournant
+        // l'écran, et c'est ce qui fait apparaître le trajet à coup sûr.
+        key(route) {
+            TrottMap(
+                location = location,
+                route = route,
+                follow = follow,
+                onLongPress = onLongPress,
+                modifier = Modifier.fillMaxSize(),
+                bottomInsetPx = if (sheetOpen && !navigating) sheetHeight else 0,
+                recenter = recenter,
+            )
+        }
 
         // En haut : le bandeau de manœuvre pendant le trajet
         if (navigating && route != null) {
@@ -579,13 +585,10 @@ private fun Sidebar(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
+        // L'heure et le bouton ⟳ en haut, pour qu'il reste visible même sur un petit écran
         Text(SimpleDateFormat("HH:mm", Locale.FRANCE).format(now), color = Ui.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        if (navigating && progress?.next != null) {
-            Text(Navigator.arrow(progress.next.sign) + " " + Navigator.formatDistance(progress.distanceToNext),
-                color = Ui.TextDim, fontSize = 12.sp, maxLines = 1)
-        }
-        Tab.entries.forEach { t -> TabIcon(t, t == current) { onSelect(t) } }
         RotateButton(onRotate)
+        Tab.entries.forEach { t -> TabIcon(t, t == current, size = 52.dp) { onSelect(t) } }
     }
 }
 
@@ -600,10 +603,10 @@ private fun RotateButton(onClick: () -> Unit) {
 
 /** Une icône d'onglet : carré arrondi coloré, avec un trait sous l'onglet actif. */
 @Composable
-private fun TabIcon(t: Tab, selected: Boolean, onClick: () -> Unit) {
+private fun TabIcon(t: Tab, selected: Boolean, size: Dp = 60.dp, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            modifier = Modifier.size(60.dp)
+            modifier = Modifier.size(size)
                 .neonCard(
                     RoundedCornerShape(16.dp),
                     borderColor = if (selected) t.color else t.color.copy(alpha = 0.45f),
