@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -189,13 +192,10 @@ fun Dashboard() {
         status = ""; searching = true; progress = null
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Ui.Background)
-            .safeDrawingPadding(),
-    ) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp)) {
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Le contenu de l'onglet choisi (Plans, Musique, Appels, Réglages)
+    val content: @Composable () -> Unit = {
             when (tab) {
                 Tab.NAV -> NavScreen(
                     location = location,
@@ -208,6 +208,7 @@ fun Dashboard() {
                     status = status,
                     destination = endPlace?.label,
                     music = music,
+                    showBottom = !landscape,
                     search = {
                         SearchPanel(
                             start = startPlace,
@@ -237,8 +238,31 @@ fun Dashboard() {
                     },
                 )
             }
+    }
+
+    if (landscape) {
+        // Paysage : onglets à gauche, contenu au centre, vitesse et musique à droite
+        Row(
+            modifier = Modifier.fillMaxSize().background(Ui.Background).safeDrawingPadding(),
+        ) {
+            Sidebar(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress)
+            Box(modifier = Modifier.weight(1.7f).fillMaxHeight().padding(8.dp)) { content() }
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SpeedPanel(kmh, progress.takeIf { navigating }, Modifier.weight(1f).fillMaxWidth())
+                MusicPanel(music, Modifier.weight(1.3f).fillMaxWidth())
+            }
         }
-        Dock(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress)
+    } else {
+        // Portrait : contenu plein écran, dock en bas
+        Column(
+            modifier = Modifier.fillMaxSize().background(Ui.Background).safeDrawingPadding(),
+        ) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp)) { content() }
+            Dock(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress)
+        }
     }
 }
 
@@ -255,6 +279,7 @@ private fun NavScreen(
     status: String,
     destination: String?,
     music: MusicState,
+    showBottom: Boolean,
     search: @Composable () -> Unit,
     onLongPress: (RoutingClient.Point) -> Unit,
     onEndTrip: () -> Unit,
@@ -294,8 +319,12 @@ private fun NavScreen(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SpeedBadge(kmh)
-            MiniPlayer(music, onOpen = onOpenMusic, modifier = Modifier.weight(1f))
+            if (showBottom) {
+                SpeedBadge(kmh)
+                MiniPlayer(music, onOpen = onOpenMusic, modifier = Modifier.weight(1f))
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             if (navigating) RoundButton("✕", 56.dp, Ui.Danger, enabled = !moving) { onEndTrip() }
         }
     }
@@ -378,23 +407,7 @@ private fun Dock(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, pro
                     color = Ui.TextDim, fontSize = 12.sp, maxLines = 1)
             }
         }
-        Tab.entries.forEach { t ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(t.color)
-                        .clickable { onSelect(t) },
-                    contentAlignment = Alignment.Center,
-                ) { Text(t.symbol, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
-                Box(
-                    modifier = Modifier.padding(top = 4.dp).size(width = 18.dp, height = 3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (t == current) Ui.Text else Color.Transparent),
-                )
-            }
-        }
+        Tab.entries.forEach { t -> TabIcon(t, t == current) { onSelect(t) } }
     }
 }
 

@@ -73,6 +73,9 @@ fun rememberMusicState(): MusicState {
     return state
 }
 
+/** Couleur de l'app de musique en cours (vert Spotify, violet Deezer...), sinon le bleu TrottPlay. */
+private fun MusicController.NowPlaying?.accent(): Color = this?.color?.let { Color(it) } ?: Ui.Accent
+
 private fun openNotificationAccess(context: Context) =
     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
@@ -107,9 +110,11 @@ fun MiniPlayer(music: MusicState, onOpen: () -> Unit, modifier: Modifier = Modif
             )
         }
         if (music.hasAccess && np != null) {
-            RoundButton(if (np.playing) "❚❚" else "▶", 48.dp, Ui.Accent) { music.controller.playPause() }
-            Spacer(Modifier.width(6.dp))
-            RoundButton("⏭", 48.dp, Ui.CardLight) { music.controller.next() }
+            RoundButton(if (np.playing) "❚❚" else "▶", 48.dp, np.accent()) { music.controller.playPause() }
+            if (np.canNext) {
+                Spacer(Modifier.width(6.dp))
+                RoundButton("⏭", 48.dp, Ui.CardLight) { music.controller.next() }
+            }
         }
     }
 }
@@ -134,18 +139,98 @@ fun MusicScreen(music: MusicState, modifier: Modifier = Modifier) {
             PillButton("Autoriser") { openNotificationAccess(context) }
             return@Column
         }
-        Box(modifier = Modifier.fillMaxWidth(0.8f).aspectRatio(1f)) { Artwork(np, null) }
-        Spacer(Modifier.height(24.dp))
+        AppBadge(np)
+        Spacer(Modifier.height(16.dp))
+        Box(modifier = Modifier.fillMaxWidth(0.75f).aspectRatio(1f)) { Artwork(np, null) }
+        Spacer(Modifier.height(20.dp))
         Text(np?.title ?: "Aucune musique", color = Ui.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold,
             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        Text(np?.let { listOf(it.artist, it.app).filter { s -> s.isNotBlank() }.joinToString(" · ") } ?: "Lance Spotify, Deezer...",
+        Text(np?.artist?.ifBlank { null } ?: "Lance Spotify, Deezer...",
             color = Ui.TextDim, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(32.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundButton("⏮", 76.dp, Ui.CardLight) { music.controller.previous() }
-            RoundButton(if (np?.playing == true) "❚❚" else "▶", 96.dp, Ui.Accent) { music.controller.playPause() }
-            RoundButton("⏭", 76.dp, Ui.CardLight) { music.controller.next() }
+        Spacer(Modifier.height(28.dp))
+        MusicControls(music, big = true)
+        CustomActions(music)
+    }
+}
+
+/** Les commandes : précédent / lecture / suivant, aux couleurs de l'app. */
+@Composable
+fun MusicControls(music: MusicState, big: Boolean) {
+    val np = music.nowPlaying
+    val side = if (big) 76.dp else 60.dp
+    val main = if (big) 96.dp else 76.dp
+    Row(horizontalArrangement = Arrangement.spacedBy(if (big) 24.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (np?.canPrevious != false) RoundButton("⏮", side, Ui.CardLight) { music.controller.previous() }
+        RoundButton(if (np?.playing == true) "❚❚" else "▶", main, np.accent()) { music.controller.playPause() }
+        if (np?.canNext != false) RoundButton("⏭", side, Ui.CardLight) { music.controller.next() }
+    }
+}
+
+/** Boutons propres à l'app (J'aime, aléatoire...), avec les icônes de l'app elle-même. */
+@Composable
+fun CustomActions(music: MusicState) {
+    val actions = music.nowPlaying?.customActions.orEmpty()
+    if (actions.isEmpty()) return
+    Spacer(Modifier.height(16.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        actions.forEach { a ->
+            Box(
+                modifier = Modifier.size(56.dp).clip(CircleShape).background(Ui.CardLight)
+                    .clickable { music.controller.custom(a.id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                val icon = a.icon
+                if (icon != null) Image(icon.asImageBitmap(), contentDescription = a.name, modifier = Modifier.size(28.dp))
+                else Text(a.name.take(2), color = Ui.Text, fontSize = 14.sp)
+            }
         }
+    }
+}
+
+/** Icône et nom de l'app de musique en cours. */
+@Composable
+fun AppBadge(np: MusicController.NowPlaying?) {
+    if (np == null) return
+    Row(
+        modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(np.accent().copy(alpha = 0.18f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        np.appIcon?.let {
+            Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(np.app, color = np.accent(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Panneau musique compact pour le mode paysage (en bas à droite). */
+@Composable
+fun MusicPanel(music: MusicState, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val np = music.nowPlaying
+    Column(
+        modifier = modifier.clip(RoundedCornerShape(Ui.Radius)).background(Ui.Card).padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (!music.hasAccess) {
+            Text("Musique désactivée", color = Ui.Text, fontSize = 18.sp)
+            Spacer(Modifier.height(12.dp))
+            PillButton("Autoriser") { openNotificationAccess(context) }
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Artwork(np, 64.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                AppBadge(np)
+                Text(np?.title ?: "Aucune musique", color = Ui.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(np?.artist ?: "", color = Ui.TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        MusicControls(music, big = false)
     }
 }
 

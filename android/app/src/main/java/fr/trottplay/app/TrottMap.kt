@@ -89,18 +89,23 @@ fun TrottMap(
 
     // Suivre le cycle de vie de l'écran (obligatoire pour MapLibre)
     DisposableEffect(lifecycle) {
+        var destroyed = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
                 Lifecycle.Event.ON_STOP -> mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_DESTROY -> if (!destroyed) { destroyed = true; mapView.onDestroy() }
                 else -> Unit
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            // La carte quitte l'écran (changement d'onglet ou d'orientation) : on la libère
+            if (!destroyed) { destroyed = true; mapView.onPause(); mapView.onStop(); mapView.onDestroy() }
+        }
     }
 
     // Position : met à jour le point bleu, centre la carte la première fois
