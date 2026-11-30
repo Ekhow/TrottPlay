@@ -57,6 +57,8 @@ fun TrottMap(
     follow: Boolean = false,
     /** Hauteur (en pixels) cachée en bas par le volet de recherche : le trajet est cadré au-dessus. */
     bottomInsetPx: Int = 0,
+    /** Change de valeur quand on appuie sur l'onglet Plans : la carte revient sur ta position. */
+    recenter: Int = 0,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -146,6 +148,19 @@ fun TrottMap(
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 15.0))
             centeredOnce = true
         }
+    }
+
+    // Recentrage demandé (appui sur l'onglet Plans)
+    LaunchedEffect(recenter, map) {
+        if (recenter == 0) return@LaunchedEffect
+        val loc = location ?: return@LaunchedEffect
+        val camera = CameraPosition.Builder()
+            .target(LatLng(loc.latitude, loc.longitude))
+            .zoom(if (follow) 17.0 else 16.0)
+            .tilt(if (follow) 30.0 else 0.0)
+            .bearing(if (follow) map?.cameraPosition?.bearing ?: 0.0 else 0.0)
+            .build()
+        map?.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 700)
     }
 
     // Itinéraire : dessine le trait et cadre la carte dessus

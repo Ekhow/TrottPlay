@@ -152,6 +152,9 @@ fun Dashboard() {
             .putBoolean(KEY_TRIP_ACTIVE, !searching && endPlace != null)
             .apply()
     }
+    // Appui sur l'onglet Plans : recentre la carte sur ta position
+    var recenterTick by remember { mutableStateOf(0) }
+    val selectTab: (Tab) -> Unit = { t -> if (t == Tab.NAV) recenterTick++; tab = t }
     // Volet de recherche (ouvert avec la loupe)
     var sheetOpen by remember { mutableStateOf(false) }
     // Guidage : progression sur l'itinéraire, voix, recalcul si on sort du tracé
@@ -262,6 +265,7 @@ fun Dashboard() {
                     music = music,
                     showBottom = !landscape,
                     sheetOpen = sheetOpen,
+                    recenter = recenterTick,
                     onOpenSheet = { sheetOpen = true },
                     onCloseSheet = { sheetOpen = false; endTrip() },
                     onGo = { searching = false; sheetOpen = false; voice.say("C'est parti") },
@@ -306,7 +310,7 @@ fun Dashboard() {
         Row(
             modifier = Modifier.fillMaxSize().neonGrid().safeDrawingPadding(),
         ) {
-            Sidebar(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress, onRotate = rotate)
+            Sidebar(current = tab, onSelect = selectTab, navigating = navigating, progress = progress, onRotate = rotate)
             Box(modifier = Modifier.weight(1.7f).fillMaxHeight().padding(8.dp)) { content() }
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, end = 8.dp, bottom = 8.dp),
@@ -322,7 +326,7 @@ fun Dashboard() {
             modifier = Modifier.fillMaxSize().neonGrid().safeDrawingPadding(),
         ) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp)) { content() }
-            Dock(current = tab, onSelect = { tab = it }, navigating = navigating, progress = progress, onRotate = rotate)
+            Dock(current = tab, onSelect = selectTab, navigating = navigating, progress = progress, onRotate = rotate)
         }
     }
 }
@@ -347,6 +351,7 @@ private fun NavScreen(
     music: MusicState,
     showBottom: Boolean,
     sheetOpen: Boolean,
+    recenter: Int,
     onOpenSheet: () -> Unit,
     onCloseSheet: () -> Unit,
     onGo: () -> Unit,
@@ -365,6 +370,7 @@ private fun NavScreen(
             onLongPress = onLongPress,
             modifier = Modifier.fillMaxSize(),
             bottomInsetPx = if (sheetOpen && !navigating) sheetHeight else 0,
+            recenter = recenter,
         )
 
         // En haut : le bandeau de manœuvre pendant le trajet
