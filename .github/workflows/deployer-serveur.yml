@@ -7,7 +7,7 @@ on:
   push:
     # Pas de déploiement automatique depuis la branche de test : le VPS héberge aussi
     # d'autres sites, on ne déploie qu'après vérification.
-    branches: [main]
+    branches: [main, prototype-navigation]  # prototype-navigation : validé par Ekhow le 30/11, à retirer après le merge
     paths: ["server/**", ".github/workflows/deployer-serveur.yml"]
   schedule:
     - cron: "0 3 * * 1"
