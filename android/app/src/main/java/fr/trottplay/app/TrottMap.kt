@@ -172,6 +172,17 @@ fun TrottMap(
         val loc = location ?: return@LaunchedEffect
         if (loc.hasBearing() && loc.speed > 1.5f) heading = loc.bearing.toDouble()
         (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(loc.longitude, loc.latitude, heading))
+    }
+
+    // À l'arrêt ou en marchant : la trottinette suit la boussole du téléphone
+    val compass = rememberCompassHeading()
+    LaunchedEffect(compass) {
+        val s = style ?: return@LaunchedEffect
+        val loc = location ?: return@LaunchedEffect
+        val c = compass ?: return@LaunchedEffect
+        if (loc.hasBearing() && loc.speed > 1.5f) return@LaunchedEffect  // en roulant, le GPS est plus fiable
+        heading = c.toDouble()
+        (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(loc.longitude, loc.latitude, heading))
         if (follow) {
             val camera = CameraPosition.Builder()
                 .target(LatLng(loc.latitude, loc.longitude))

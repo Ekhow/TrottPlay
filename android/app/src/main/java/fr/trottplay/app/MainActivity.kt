@@ -199,7 +199,14 @@ fun Dashboard() {
     if (hasPermission) {
         DisposableEffect(Unit) {
             val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            val listener = LocationListener { location = it }
+            // GPS et réseau (Wi-Fi/antennes) arrivent tous les deux ici. La position « réseau » est
+            // souvent fausse de 100 à 300 m : on l'ignore tant qu'on a un fix GPS de moins de 10 s.
+            val listener = LocationListener { new ->
+                val cur = location
+                val gpsFresh = cur != null && cur.provider == LocationManager.GPS_PROVIDER &&
+                    new.time - cur.time < 10_000
+                if (new.provider == LocationManager.GPS_PROVIDER || !gpsFresh) location = new
+            }
             startGps(manager, listener)
             onDispose { manager.removeUpdates(listener) }
         }
