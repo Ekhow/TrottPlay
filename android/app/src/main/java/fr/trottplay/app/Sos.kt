@@ -71,8 +71,11 @@ object Sos {
     fun message(loc: Location?, test: Boolean): String = buildString {
         if (test) append("[TEST] ")
         append("TrottPlay : chute détectée en trottinette, sans réponse depuis $COUNTDOWN_S s.")
-        if (loc != null) append(" Position : https://maps.google.com/?q=%.5f,%.5f".format(java.util.Locale.US, loc.latitude, loc.longitude))
-        else append(" Position GPS inconnue.")
+        if (loc != null) {
+            val ageS = ((System.currentTimeMillis() - loc.time) / 1000).coerceAtLeast(0)
+            append(" Position de la personne (GPS, précision ±%d m, il y a %d s) : ".format(loc.accuracy.toInt(), ageS))
+            append("https://www.google.com/maps/search/?api=1&query=%.6f%%2C%.6f".format(java.util.Locale.US, loc.latitude, loc.longitude))
+        } else append(" Position GPS inconnue.")
     }
 
     /** Envoie le SMS. Renvoie un message d'erreur, ou null si c'est parti. */
@@ -99,6 +102,8 @@ fun CrashDetector(enabled: Boolean, location: Location?, onCrash: () -> Unit) {
     var recentKmh by remember { mutableStateOf(0f) }
     var recentAt by remember { mutableStateOf(0L) }
     var impactAt by remember { mutableStateOf(0L) }
+    // Mesures de l'accéléromètre juste après le choc, pour savoir si le téléphone ne bouge plus
+    val after = remember { ArrayList<Float>() }
     val kmh = (location?.speed ?: 0f) * 3.6f
     LaunchedEffect(location) {
         val now = System.currentTimeMillis()
@@ -111,24 +116,32 @@ fun CrashDetector(enabled: Boolean, location: Location?, onCrash: () -> Unit) {
             override fun onSensorChanged(e: SensorEvent) {
                 val g = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]) / 9.81f
                 val now = System.currentTimeMillis()
-                if (g > 3.5f && recentKmh > 8f && now - recentAt < 10_000 && now - impactAt > 60_000) impactAt = now
+                // Choc : plus de 3,5 g en roulant, ou plus de 5 g même à l'arrêt / en marchant
+                val riding = recentKmh > 8f && now - recentAt < 10_000
+                if ((g > 5f || (g > 3.5f && riding)) && now - impactAt > 60_000) { synchronized(after) { after.clear() }; impactAt = now }
+                else if (impactAt > 0 && now - impactAt in 2_000..9_000) synchronized(after) { after.add(g) }
             }
             override fun onAccuracyChanged(s: Sensor?, a: Int) {}
         }
         acc?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
         onDispose { sm.unregisterListener(listener) }
     }
-    // Après le choc : si on est quasi à l'arrêt 8 secondes plus tard, c'est sûrement une chute
+    // Après le choc : si le téléphone reste immobile (au sol, ou sur le guidon de la trott couchée)
+    // entre 2 et 9 secondes après, c'est sûrement une chute. Si on le ramasse, il bouge : pas d'alerte.
     LaunchedEffect(impactAt) {
         if (impactAt == 0L) return@LaunchedEffect
-        delay(8_000)
-        if ((location?.speed ?: 0f) * 3.6f < 4f) currentOnCrash()
+        delay(9_500)
+        val values = synchronized(after) { after.toList() }
+        if (values.size < 20) return@LaunchedEffect
+        val mean = values.average()
+        val spread = sqrt(values.sumOf { (it - mean) * (it - mean) } / values.size)
+        if (spread < 0.25) currentOnCrash()
     }
 }
 
 /** Plein écran rouge avec compte à rebours et gros bouton « Je vais bien ». */
 @Composable
-fun SosOverlay(test: Boolean, prefs: SharedPreferences, location: Location?, voice: VoiceGuide, onDone: () -> Unit) {
+fun SosOverlay(test: Boolean, prefs: SharedPreferences, location: () -> Location?, voice: VoiceGuide, onDone: () -> Unit) {
     val context = LocalContext.current
     var left by remember { mutableStateOf(Sos.COUNTDOWN_S) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -136,7 +149,9 @@ fun SosOverlay(test: Boolean, prefs: SharedPreferences, location: Location?, voi
         voice.say("Chute détectée. Touche Je vais bien, sinon un message d'alerte partira dans ${Sos.COUNTDOWN_S} secondes.")
         while (left > 0) { delay(1000); left-- ; if (left == 10) voice.say("Dix secondes") }
         val number = Sos.number(prefs)
-        result = Sos.send(context, number, Sos.message(location, test))?.let { "Échec de l'envoi : $it" }
+        // Position la plus récente au moment de l'envoi (pas celle du début du compte à rebours)
+        val loc = location() ?: lastKnown(context)
+        result = Sos.send(context, number, Sos.message(loc, test))?.let { "Échec de l'envoi : $it" }
             ?: "Message envoyé au $number"
         voice.say(if (result!!.startsWith("Échec")) "L'envoi du message a échoué" else "Message d'alerte envoyé")
     }
@@ -194,3 +209,10 @@ fun SosSettings(prefs: SharedPreferences, onTest: () -> Unit) {
     if (note.isNotBlank()) Text(note, color = Ui.Warning, fontSize = 14.sp)
     Spacer(Modifier.height(4.dp))
 }
+
+@android.annotation.SuppressLint("MissingPermission")
+private fun lastKnown(context: Context): Location? = runCatching {
+    val lm = context.getSystemService(android.location.LocationManager::class.java)
+    listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
+        .mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
+}.getOrNull()

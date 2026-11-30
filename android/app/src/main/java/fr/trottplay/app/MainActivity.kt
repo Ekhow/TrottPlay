@@ -394,7 +394,7 @@ fun Dashboard() {
     }
         // Par-dessus tout : appel entrant en plein écran, ou bandeau « en appel »
         Box(Modifier.safeDrawingPadding()) { CallOverlay(call) }
-        sos?.let { test -> SosOverlay(test, prefs, location, voice) { sos = null } }
+        sos?.let { test -> SosOverlay(test, prefs, { location }, voice) { sos = null } }
     }
 }
 
