@@ -6,4 +6,5 @@ build/
 local.properties
 .idea/
 *.iml
+!android/app/debug.keystore
 .DS_Store

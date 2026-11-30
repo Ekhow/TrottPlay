@@ -23,6 +23,18 @@ android {
         buildConfigField("String", "API_KEY", "\"$key\"")
     }
 
+    // Même signature à chaque APK fabriqué, pour qu'une nouvelle version s'installe
+    // par-dessus l'ancienne. C'est la clé « debug » standard d'Android (mots de passe
+    // publics « android ») : elle ne protège rien, elle sert juste à rester identique.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
