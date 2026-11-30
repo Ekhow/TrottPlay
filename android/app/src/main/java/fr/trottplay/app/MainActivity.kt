@@ -411,6 +411,58 @@ private fun Dock(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, pro
     }
 }
 
+/** Barre d'onglets verticale du mode paysage : l'heure puis les icônes. */
+@Composable
+private fun Sidebar(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, progress: Navigator.Progress?) {
+    var now by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) { while (true) { now = Date(); delay(10_000) } }
+    Column(
+        modifier = Modifier.fillMaxHeight().width(92.dp).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        Text(SimpleDateFormat("HH:mm", Locale.FRANCE).format(now), color = Ui.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        if (navigating && progress?.next != null) {
+            Text(Navigator.arrow(progress.next.sign) + " " + Navigator.formatDistance(progress.distanceToNext),
+                color = Ui.TextDim, fontSize = 12.sp, maxLines = 1)
+        }
+        Tab.entries.forEach { t -> TabIcon(t, t == current) { onSelect(t) } }
+    }
+}
+
+/** Une icône d'onglet : carré arrondi coloré, avec un trait sous l'onglet actif. */
+@Composable
+private fun TabIcon(t: Tab, selected: Boolean, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(t.color).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Text(t.symbol, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold) }
+        Box(
+            modifier = Modifier.padding(top = 4.dp).size(width = 18.dp, height = 3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) Ui.Text else Color.Transparent),
+        )
+    }
+}
+
+/** Panneau vitesse du mode paysage (en haut à droite). */
+@Composable
+private fun SpeedPanel(kmh: Int, progress: Navigator.Progress?, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.clip(RoundedCornerShape(Ui.Radius)).background(Ui.Card).padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("$kmh", color = if (kmh > 25) Ui.Warning else Ui.Text, fontSize = 72.sp, fontWeight = FontWeight.Bold)
+        Text("km/h", color = Ui.TextDim, fontSize = 18.sp)
+        if (progress != null && !progress.arrived) {
+            Spacer(Modifier.height(6.dp))
+            Text("Reste ${Navigator.formatDistance(progress.remaining)}", color = Ui.TextDim, fontSize = 15.sp)
+        }
+    }
+}
+
 @Composable
 private fun SettingsScreen(
     serverUrl: String,
