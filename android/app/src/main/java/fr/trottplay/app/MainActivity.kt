@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -84,6 +85,13 @@ fun DrivingScreen() {
     var startPlace by remember { mutableStateOf<Geocoder.Place?>(null) }
     var endPlace by remember { mutableStateOf<Geocoder.Place?>(null) }
     var searching by remember { mutableStateOf(true) }
+    // Guidage : progression sur l'itinéraire, voix, recalcul si on sort du tracé
+    var progress by remember { mutableStateOf<Navigator.Progress?>(null) }
+    var rerouteTick by remember { mutableStateOf(0) }
+    var offRouteCount by remember { mutableStateOf(0) }
+    val navigator = remember(route) { route?.let { Navigator(it) } }
+    val voice = remember { VoiceGuide(context) }
+    DisposableEffect(Unit) { onDispose { voice.shutdown() } }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -112,23 +120,47 @@ fun DrivingScreen() {
     val gpsReady = here != null
 
     // Calcul de l'itinéraire dès que l'arrivée est choisie (et le départ connu)
-    LaunchedEffect(startPlace, endPlace, gpsReady, serverUrl) {
+    LaunchedEffect(startPlace, endPlace, gpsReady, serverUrl, rerouteTick) {
         val to = endPlace?.point ?: return@LaunchedEffect
         val from = startPlace?.point ?: location?.let { RoutingClient.Point(it.latitude, it.longitude) }
         if (from == null) {
             status = "Position GPS pas encore trouvée, patiente quelques secondes"
             return@LaunchedEffect
         }
+        val rerouting = route != null && rerouteTick > 0
         status = "Calcul de l'itinéraire..."
-        route = null
+        if (!rerouting) route = null
         try {
             route = RoutingClient(serverUrl).route(from, to)
+            voice.reset()
+            offRouteCount = 0
             status = ""
             searching = false
         } catch (e: Exception) {
             status = e.message ?: "Serveur injoignable ($serverUrl)"
         }
     }
+
+    // À chaque position GPS : où en est-on, faut-il annoncer, faut-il recalculer ?
+    LaunchedEffect(location, navigator) {
+        val nav = navigator ?: run { progress = null; return@LaunchedEffect }
+        val p = nav.update(here ?: return@LaunchedEffect)
+        progress = p
+        if (searching) return@LaunchedEffect
+        voice.onProgress(p)
+        // Plus de 40 m du tracé pendant 3 positions de suite : on recalcule depuis ici
+        offRouteCount = if (p.offRouteBy > 40 && !p.arrived) offRouteCount + 1 else 0
+        if (offRouteCount >= 3) {
+            offRouteCount = 0
+            startPlace = null
+            voice.say("Recalcul de l'itinéraire")
+            rerouteTick++
+        }
+    }
+
+    val kmh = ((location?.speed ?: 0f) * 3.6f).toInt()
+    // Verrouillage en roulant : au-dessus de 5 km/h, pas de saisie ni de menus
+    val moving = kmh >= 5
 
     Column(
         modifier = Modifier
@@ -154,15 +186,7 @@ fun DrivingScreen() {
                     Text(status, color = Color(0xFFFFB74D), fontSize = 16.sp)
                 }
             } else {
-                Text(
-                    "%.1f km · %d min".format(r.distanceMeters / 1000, r.durationMinutes.toInt()),
-                    color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    "%d %% sur piste cyclable · vers %s".format(
-                        (r.cyclewayShare * 100).toInt(), endPlace?.label ?: "destination"),
-                    color = Color(0xFF7CD992), fontSize = 18.sp, maxLines = 1,
-                )
+                ManeuverBanner(r, progress, endPlace?.label)
             }
         }
 
@@ -171,6 +195,7 @@ fun DrivingScreen() {
             TrottMap(
                 location = location,
                 route = route,
+                follow = route != null && !searching && startPlace == null,
                 onLongPress = { point ->
                     endPlace = Geocoder.Place("Point choisi sur la carte", "", point)
                 },
@@ -183,7 +208,6 @@ fun DrivingScreen() {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Panel(modifier = Modifier.weight(1f)) {
-                val kmh = ((location?.speed ?: 0f) * 3.6f).toInt()
                 Text("$kmh", color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold)
                 Text("km/h", color = Color.Gray, fontSize = 16.sp)
             }
@@ -194,16 +218,21 @@ fun DrivingScreen() {
                 Button(
                     onClick = {
                         route = null; endPlace = null; startPlace = null
-                        status = ""; searching = true
+                        status = ""; searching = true; progress = null
                     },
+                    enabled = !moving,
                     modifier = Modifier.fillMaxWidth().height(64.dp),
                 ) { Text("Nouveau trajet", fontSize = 18.sp) }
                 Button(
                     onClick = { showSettings = true },
+                    enabled = !moving,
                     modifier = Modifier.fillMaxWidth().height(64.dp),
                 ) { Text("Serveur", fontSize = 18.sp) }
             }
         }
+
+        // Zone 4 : la musique
+        MusicTile(modifier = Modifier.fillMaxWidth())
     }
 
     if (showSettings) {
@@ -257,4 +286,42 @@ private fun startGps(manager: LocationManager, listener: LocationListener) {
             manager.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
         }
     }
+}
+
+/** Zone 1 pendant le trajet : flèche géante, distance, consigne, puis le reste du trajet. */
+@Composable
+private fun ManeuverBanner(route: RoutingClient.Route, progress: Navigator.Progress?, destination: String?) {
+    val next = progress?.next
+    if (progress == null || next == null) {
+        Text(
+            "%.1f km · %d min".format(route.distanceMeters / 1000, route.durationMinutes.toInt()),
+            color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold,
+        )
+        Text(
+            "%d %% sur piste cyclable · vers %s".format(
+                (route.cyclewayShare * 100).toInt(), destination ?: "destination"),
+            color = Color(0xFF7CD992), fontSize = 18.sp, maxLines = 1,
+        )
+        return
+    }
+    if (progress.arrived) {
+        Text("⚑ Arrivé !", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(Navigator.arrow(next.sign), color = Color.White, fontSize = 64.sp)
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text(
+                Navigator.formatDistance(progress.distanceToNext),
+                color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold,
+            )
+            Text(next.text, color = Color(0xFFB3E5FC), fontSize = 18.sp, maxLines = 2)
+        }
+    }
+    val minutesLeft = (progress.remaining / route.distanceMeters.coerceAtLeast(1.0) * route.durationMinutes).toInt()
+    Text(
+        "Reste ${Navigator.formatDistance(progress.remaining)} · $minutesLeft min",
+        color = Color.Gray, fontSize = 16.sp,
+    )
 }

@@ -57,6 +57,11 @@ puis il l'envoie au VPS. L'adresse du serveur est du type `https://1-2-3-4.sslip
 | `app/src/main/java/fr/trottplay/app/SearchPanel.kt` | La barre de recherche : champ « Départ » (ta position par défaut) et champ « Arrivée », avec des suggestions pendant que tu tapes. |
 | `app/src/main/java/fr/trottplay/app/Geocoder.kt` | Transforme une adresse ou un nom de lieu en coordonnées GPS, grâce au service gratuit de l'IGN (Géoplateforme). |
 | `app/src/main/java/fr/trottplay/app/TrottMap.kt` | La carte (bibliothèque MapLibre, fond OpenFreeMap) : ta position en point bleu et l'itinéraire en trait épais. |
+| `app/src/main/java/fr/trottplay/app/Navigator.kt` | Le copilote : sait où tu es sur l'itinéraire, quelle est la prochaine manœuvre et à quelle distance, et détecte si tu sors du tracé (plus de 40 m) pour lancer un recalcul. |
+| `app/src/main/java/fr/trottplay/app/VoiceGuide.kt` | La voix : annonce chaque virage vers 150 m puis juste avant, et l'arrivée. |
+| `app/src/main/java/fr/trottplay/app/MusicController.kt` | Pilote la musique de n'importe quelle app (Spotify, Deezer...) : titre, pochette, lecture/pause, suivant, précédent. |
+| `app/src/main/java/fr/trottplay/app/MusicTile.kt` | La zone musique en bas de l'écran. |
+| `app/src/main/java/fr/trottplay/app/MediaListenerService.kt` | Service « badge » obligatoire pour qu'Android autorise TrottPlay à piloter la musique (accès aux notifications). |
 | `app/src/main/java/fr/trottplay/app/RoutingClient.kt` | Le « messager » qui envoie la demande au serveur et lit la réponse (tracé, distance, durée, part sur piste cyclable). |
 | `app/src/main/AndroidManifest.xml` | La carte d'identité de l'app : son nom et les permissions demandées (Internet, GPS). |
 | `app/build.gradle.kts`, `build.gradle.kts`, `settings.gradle.kts` | Les recettes de fabrication de l'app et la liste des bibliothèques utilisées. |

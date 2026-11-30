@@ -17,6 +17,20 @@ class RoutingClient(private val serverUrl: String, private val apiKey: String = 
     /** Un point GPS simple. */
     data class Point(val lat: Double, val lon: Double)
 
+    /**
+     * Une consigne de guidage (« Tournez à droite sur Rue de la Gare »).
+     * [sign] : type de manœuvre GraphHopper (-2 gauche, 2 droite, 6 rond-point, 4 arrivée...).
+     * [startIndex]/[endIndex] : portion du tracé couverte par la consigne.
+     */
+    data class Instruction(
+        val text: String,
+        val street: String,
+        val sign: Int,
+        val distanceMeters: Double,
+        val startIndex: Int,
+        val endIndex: Int,
+    )
+
     /** Ce que l'app affiche d'un itinéraire. */
     data class Route(
         val points: List<Point>,
@@ -24,6 +38,7 @@ class RoutingClient(private val serverUrl: String, private val apiKey: String = 
         val durationMinutes: Double,
         /** Part du trajet sur piste cyclable, entre 0 et 1. */
         val cyclewayShare: Double,
+        val instructions: List<Instruction> = emptyList(),
     )
 
     suspend fun route(from: Point, to: Point): Route = withContext(Dispatchers.IO) {
@@ -35,6 +50,7 @@ class RoutingClient(private val serverUrl: String, private val apiKey: String = 
             .put("points_encoded", false)
             .put("locale", "fr")
             .put("details", JSONArray().put("road_class"))
+            .put("instructions", true)
 
         val connection = (URL(serverUrl.trimEnd('/') + "/route").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -79,7 +95,21 @@ class RoutingClient(private val serverUrl: String, private val apiKey: String = 
             total += d
             if (s.getString(2) == "cycleway") cycleway += d
         }
+        val instr = path.optJSONArray("instructions") ?: JSONArray()
+        val instructions = (0 until instr.length()).map { i ->
+            val o = instr.getJSONObject(i)
+            val interval = o.getJSONArray("interval")
+            Instruction(
+                text = o.optString("text"),
+                street = o.optString("street_name"),
+                sign = o.optInt("sign"),
+                distanceMeters = o.optDouble("distance", 0.0),
+                startIndex = interval.getInt(0),
+                endIndex = interval.getInt(1),
+            )
+        }
         return Route(
+            instructions = instructions,
             points = points,
             distanceMeters = path.getDouble("distance"),
             durationMinutes = path.getDouble("time") / 60_000.0,

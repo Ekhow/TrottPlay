@@ -46,6 +46,8 @@ fun TrottMap(
     route: RoutingClient.Route?,
     onLongPress: (RoutingClient.Point) -> Unit,
     modifier: Modifier = Modifier,
+    /** En navigation : la carte suit la position, orientée dans le sens de la marche. */
+    follow: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -102,11 +104,19 @@ fun TrottMap(
     }
 
     // Position : met à jour le point bleu, centre la carte la première fois
-    LaunchedEffect(location, style) {
+    LaunchedEffect(location, style, follow) {
         val s = style ?: return@LaunchedEffect
         val loc = location ?: return@LaunchedEffect
         (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(loc.longitude, loc.latitude))
-        if (!centeredOnce) {
+        if (follow) {
+            val camera = CameraPosition.Builder()
+                .target(LatLng(loc.latitude, loc.longitude))
+                .zoom(17.0)
+                .bearing(if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing.toDouble() else map?.cameraPosition?.bearing ?: 0.0)
+                .tilt(30.0)
+                .build()
+            map?.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
+        } else if (!centeredOnce) {
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 15.0))
             centeredOnce = true
         }
