@@ -39,12 +39,23 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Semaine en cours
+        id: semaine
+        run: echo "id=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      # Carte gardée en cache (partagée avec les tests d'itinéraires). Si Geofabrik est en panne,
+      # on reprend la carte de la semaine précédente.
+      - uses: actions/cache@v4
+        with:
+          path: server/data/ile-de-france-latest.osm.pbf
+          key: carte-idf-${{ steps.semaine.outputs.id }}
+          restore-keys: carte-idf-
+
       - name: Télécharger GraphHopper et la carte
         run: |
           mkdir -p data
-          curl -fL --retry 5 -o data/graphhopper.jar \
+          curl -fL --retry 5 --retry-all-errors -o data/graphhopper.jar \
             "https://repo1.maven.org/maven2/com/graphhopper/graphhopper-web/${GH_VERSION}/graphhopper-web-${GH_VERSION}.jar"
-          curl -fL --retry 8 --retry-all-errors --retry-delay 15 -o data/ile-de-france-latest.osm.pbf \
+          [ -f data/ile-de-france-latest.osm.pbf ] || curl -fL --retry 8 --retry-all-errors --retry-delay 15 -o data/ile-de-france-latest.osm.pbf \
             https://download.geofabrik.de/europe/france/ile-de-france-latest.osm.pbf
 
       - name: Calculer le graphe
