@@ -16,6 +16,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -118,6 +127,8 @@ fun Dashboard() {
     var startPlace by remember { mutableStateOf<Geocoder.Place?>(null) }
     var endPlace by remember { mutableStateOf<Geocoder.Place?>(null) }
     var searching by remember { mutableStateOf(true) }
+    // Volet de recherche (ouvert avec la loupe)
+    var sheetOpen by remember { mutableStateOf(false) }
     // Guidage : progression sur l'itinéraire, voix, recalcul si on sort du tracé
     var progress by remember { mutableStateOf<Navigator.Progress?>(null) }
     var rerouteTick by remember { mutableStateOf(0) }
@@ -169,7 +180,6 @@ fun Dashboard() {
             voice.reset()
             offRouteCount = 0
             status = ""
-            searching = false
         } catch (e: Exception) {
             status = friendlyError(e, serverUrl)
         }
@@ -226,6 +236,10 @@ fun Dashboard() {
                     destination = endPlace?.label,
                     music = music,
                     showBottom = !landscape,
+                    sheetOpen = sheetOpen,
+                    onOpenSheet = { sheetOpen = true },
+                    onCloseSheet = { sheetOpen = false; endTrip() },
+                    onGo = { searching = false; sheetOpen = false; voice.say("C'est parti") },
                     search = {
                         SearchPanel(
                             start = startPlace,
@@ -235,7 +249,12 @@ fun Dashboard() {
                             onEndChange = { endPlace = it },
                         )
                     },
-                    onLongPress = { point -> if (!moving) endPlace = Geocoder.Place("Point choisi sur la carte", "", point) },
+                    onLongPress = { point ->
+                        if (!moving && !navigating) {
+                            endPlace = Geocoder.Place("Point choisi sur la carte", "", point)
+                            sheetOpen = true
+                        }
+                    },
                     onEndTrip = { endTrip() },
                     onOpenMusic = { tab = Tab.MUSIC },
                 )
@@ -283,7 +302,12 @@ fun Dashboard() {
     }
 }
 
-/** Écran « Plans » : la carte en plein écran et des cartes flottantes par-dessus. */
+/**
+ * Écran « Plans », inspiré de l'ergonomie des GPS communautaires :
+ * - au repos, la carte seule, avec la vitesse en bas à gauche et une grosse loupe en bas à droite ;
+ * - la loupe ouvre un volet Départ / Arrivée qui montre l'aperçu du trajet et un bouton « C'est parti » ;
+ * - pendant le trajet, un bandeau compact en haut et une croix rouge pour arrêter.
+ */
 @Composable
 private fun NavScreen(
     location: Location?,
@@ -297,6 +321,10 @@ private fun NavScreen(
     destination: String?,
     music: MusicState,
     showBottom: Boolean,
+    sheetOpen: Boolean,
+    onOpenSheet: () -> Unit,
+    onCloseSheet: () -> Unit,
+    onGo: () -> Unit,
     search: @Composable () -> Unit,
     onLongPress: (RoutingClient.Point) -> Unit,
     onEndTrip: () -> Unit,
@@ -311,38 +339,109 @@ private fun NavScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // En haut : la recherche, ou la prochaine manœuvre pendant le trajet
-        Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-            if (!navigating || route == null) {
-                FloatingCard {
-                    if (moving) {
-                        Text("Recherche bloquée en roulant", color = Ui.TextDim, fontSize = 18.sp)
-                    } else {
-                        search()
-                    }
-                    if (status.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(status, color = Ui.Warning, fontSize = 15.sp)
-                    }
+        // En haut : le bandeau de manœuvre pendant le trajet
+        if (navigating && route != null) {
+            Box(Modifier.fillMaxWidth().padding(8.dp)) { ManeuverCard(route, progress, destination) }
+        }
+
+        // En bas : vitesse, musique, puis la loupe (ou la croix pendant le trajet)
+        if (!sheetOpen) {
+            Row(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (showBottom) {
+                    SpeedBadge(kmh)
+                    MiniPlayer(music, onOpen = onOpenMusic, modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
-            } else {
-                ManeuverCard(route, progress, destination)
+                if (navigating) RoundButton("✕", 64.dp, Ui.Danger, enabled = !moving) { onEndTrip() }
+                else SearchButton(onOpenSheet)
             }
         }
 
-        // En bas : vitesse, musique, et la croix pour terminer le trajet
-        Row(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Le volet de recherche, qui monte depuis le bas
+        AnimatedVisibility(
+            visible = sheetOpen && !navigating,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            if (showBottom) {
-                SpeedBadge(kmh)
-                MiniPlayer(music, onOpen = onOpenMusic, modifier = Modifier.weight(1f))
-            } else {
-                Spacer(Modifier.weight(1f))
+            SearchSheet(route, status, moving, destination, search, onClose = onCloseSheet, onGo = onGo)
+        }
+    }
+}
+
+/** La grosse loupe néon en bas à droite de la carte. */
+@Composable
+private fun SearchButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(72.dp)
+            .neonCard(CircleShape, borderColor = Ui.Accent, borderWidth = 2.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(34.dp)) {
+            val w = size.width
+            val stroke = w * 0.13f
+            val r = w * 0.3f
+            val c = Offset(w * 0.42f, w * 0.42f)
+            drawCircle(Ui.Accent, radius = r, center = c, style = Stroke(stroke))
+            drawLine(Ui.Accent, Offset(c.x + r * 0.72f, c.y + r * 0.72f), Offset(w * 0.92f, w * 0.92f),
+                strokeWidth = stroke, cap = StrokeCap.Round)
+        }
+    }
+}
+
+/** Volet Départ / Arrivée : saisie, aperçu du trajet, puis « C'est parti ». */
+@Composable
+private fun SearchSheet(
+    route: RoutingClient.Route?,
+    status: String,
+    moving: Boolean,
+    destination: String?,
+    search: @Composable () -> Unit,
+    onClose: () -> Unit,
+    onGo: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .neonCard(RoundedCornerShape(topStart = Ui.Radius, topEnd = Ui.Radius, bottomStart = 0.dp, bottomEnd = 0.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Petite poignée + titre + fermer
+        Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp)
+            .clip(RoundedCornerShape(2.dp)).background(Ui.TextDim))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Où va-t-on ?", color = Ui.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            RoundButton("✕", 40.dp, Ui.CardLight) { onClose() }
+        }
+        if (moving) Text("Saisie bloquée en roulant", color = Ui.TextDim, fontSize = 16.sp)
+        else search()
+        if (status.isNotBlank()) Text(status, color = Ui.Warning, fontSize = 15.sp)
+
+        if (route != null) {
+            // Aperçu : durée en gros, heure d'arrivée, distance et part de pistes cyclables
+            val arrival = SimpleDateFormat("HH:mm", Locale.FRANCE)
+                .format(Date(System.currentTimeMillis() + (route.durationMinutes * 60_000).toLong()))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("${route.durationMinutes.toInt()} min", color = Ui.Accent, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(10.dp))
+                Text("%.1f km · arrivée %s".format(route.distanceMeters / 1000, arrival),
+                    color = Ui.Text, fontSize = 16.sp, modifier = Modifier.padding(bottom = 5.dp))
             }
-            if (navigating) RoundButton("✕", 56.dp, Ui.Danger, enabled = !moving) { onEndTrip() }
+            Text("%d %% sur piste cyclable%s".format((route.cyclewayShare * 100).toInt(),
+                destination?.let { " · vers $it" } ?: ""),
+                color = Ui.TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(
+                modifier = Modifier.fillMaxWidth().height(60.dp)
+                    .clip(RoundedCornerShape(30.dp)).background(Ui.Accent)
+                    .clickable(onClick = onGo),
+                contentAlignment = Alignment.Center,
+            ) { Text("C'est parti", color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
