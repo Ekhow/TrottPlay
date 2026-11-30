@@ -64,7 +64,22 @@ jobs:
       - name: Préparer la connexion SSH
         run: |
           mkdir -p ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/vps && chmod 600 ~/.ssh/vps
+          # Remet la clé en forme si le copier-coller l'a abîmée (retours à la ligne Windows,
+          # lignes recollées, espaces en trop).
+          python3 - <<'PY'
+          import os, re, textwrap
+          k = os.environ["VPS_SSH_KEY"].replace("\r", "").strip()
+          m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", k, re.S)
+          if m:
+              body = re.sub(r"\s+", "", m.group(2))
+              k = f"-----BEGIN {m.group(1)}-----\n" + "\n".join(textwrap.wrap(body, 70)) + f"\n-----END {m.group(1)}-----"
+          else:
+              print("::error::VPS_SSH_KEY ne ressemble pas à une clé privée (BEGIN ... END manquants).")
+          path = os.path.expanduser("~/.ssh/vps")
+          open(path, "w").write(k + "\n")
+          os.chmod(path, 0o600)
+          PY
+          ssh-keygen -y -f ~/.ssh/vps > /dev/null || { echo "::error::La clé VPS_SSH_KEY est illisible : recopie-la en entier, BEGIN et END compris."; exit 1; }
           ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
           # Clé d'accès au serveur, dérivée du secret SSH (jamais écrite dans le dépôt).
           API_KEY=$(printf '%s' "$VPS_SSH_KEY" | sha256sum | cut -c1-32)
