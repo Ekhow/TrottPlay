@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -179,42 +180,56 @@ fun TrottMap(
     // un appui sur l'onglet Plans le relance. Pendant un trajet, il est toujours actif.
     LaunchedEffect(follow) { if (follow) tracking = true }
 
-    fun showMe(animateMs: Int) {
+    // Position affichée de la trottinette : elle glisse d'un point GPS au suivant au lieu de sauter
+    var shown by remember { mutableStateOf<LatLng?>(null) }
+
+    /** Dessine la trott à [pos] et, si la carte suit, centre la caméra dessus (sans animation : image par image). */
+    fun draw(pos: LatLng) {
+        shown = pos
         val s = style ?: return
-        val loc = location ?: return
-        (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(loc.longitude, loc.latitude, heading))
+        (s.getSource("me") as? GeoJsonSource)?.setGeoJson(pointJson(pos.longitude, pos.latitude, heading))
         val m = map ?: return
         if (!tracking) {
             if (!centeredOnce && route == null) {
-                m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 16.0))
+                m.animateCamera(CameraUpdateFactory.newLatLngZoom(pos, 16.0))
                 centeredOnce = true; tracking = true
             }
             return
         }
         val camera = CameraPosition.Builder()
-            .target(LatLng(loc.latitude, loc.longitude))
+            .target(pos)
             .zoom(if (follow) 17.0 else m.cameraPosition.zoom.coerceAtLeast(15.0))
             .bearing(heading)
             .tilt(if (follow) 30.0 else m.cameraPosition.tilt)
             .build()
-        m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), animateMs)
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(camera))
     }
 
-    // Nouvelle position GPS : en roulant, la direction vient du GPS
+    // Nouvelle position GPS : la trott (et la caméra) glissent jusqu'au nouveau point en 0,9 s.
+    // En roulant, la direction vient du GPS.
     LaunchedEffect(location, style, follow) {
         val loc = location ?: return@LaunchedEffect
         if (loc.hasBearing() && loc.speed > 1.5f) heading = loc.bearing.toDouble()
-        showMe(900)
+        val to = LatLng(loc.latitude, loc.longitude)
+        val from = shown
+        // Premier point, ou saut de plus de 200 m : on y va directement
+        if (from == null || from.distanceTo(to) > 200.0) { draw(to); return@LaunchedEffect }
+        val steps = 27
+        for (i in 1..steps) {
+            val t = i / steps.toDouble()
+            draw(LatLng(from.latitude + (to.latitude - from.latitude) * t, from.longitude + (to.longitude - from.longitude) * t))
+            delay(33)
+        }
     }
 
-    // À l'arrêt ou en marchant : la direction vient de la boussole du téléphone
+    // À l'arrêt ou à pied : la direction vient de la boussole du téléphone (adoucie pour ne pas trembler)
     val compass = rememberCompassHeading()
     LaunchedEffect(compass) {
         val loc = location ?: return@LaunchedEffect
         val c = compass ?: return@LaunchedEffect
         if (loc.hasBearing() && loc.speed > 1.5f) return@LaunchedEffect  // en roulant, le GPS est plus fiable
         heading = c.toDouble()
-        showMe(250)
+        shown?.let { draw(it) }
     }
 
     // Image de la trottinette (change si on choisit un autre modèle)
