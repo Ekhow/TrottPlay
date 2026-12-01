@@ -104,10 +104,10 @@ fun SearchPanel(
                     ) {
                         Text(
                             place?.label ?: "Ma position",
-                            color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                            color = Ui.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                         )
                         val detail = place?.detail ?: "Position GPS actuelle"
-                        if (detail.isNotBlank()) Text(detail, color = Color.Gray, fontSize = 14.sp)
+                        if (detail.isNotBlank()) Text(detail, color = Ui.TextDim, fontSize = 14.sp)
                     }
                 }
             }

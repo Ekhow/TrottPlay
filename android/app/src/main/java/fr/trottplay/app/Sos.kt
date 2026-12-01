@@ -156,7 +156,7 @@ fun SosOverlay(test: Boolean, prefs: SharedPreferences, location: () -> Location
         voice.say(if (result!!.startsWith("Échec")) "L'envoi du message a échoué" else "Message d'alerte envoyé")
     }
     Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xF2200006)).padding(24.dp),
+        modifier = Modifier.fillMaxSize().background(if (Ui.theme.light) Color(0xF7FFE5E9) else Color(0xF2200006)).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
@@ -170,7 +170,7 @@ fun SosOverlay(test: Boolean, prefs: SharedPreferences, location: () -> Location
                     .neonCard(RoundedCornerShape(55.dp), borderColor = Ui.Accent, fill = Ui.Accent)
                     .clickable { voice.say("D'accord, alerte annulée"); onDone() },
                 contentAlignment = Alignment.Center,
-            ) { Text("Je vais bien", color = Color.Black, fontSize = 34.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("Je vais bien", color = Ui.onColor(Ui.Accent), fontSize = 34.sp, fontWeight = FontWeight.Bold) }
         } else {
             Text(result!!, color = Ui.Text, fontSize = 22.sp, textAlign = TextAlign.Center)
             PillButton("Fermer") { onDone() }

@@ -153,7 +153,7 @@ fun CallOverlay(call: CallState) {
     when (call.phase) {
         CallPhase.IDLE -> Unit
         CallPhase.RINGING -> Column(
-            modifier = Modifier.fillMaxSize().background(Color(0xF2000000)).padding(24.dp),
+            modifier = Modifier.fillMaxSize().background(Ui.Background.copy(alpha = 0.95f)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceEvenly,
         ) {

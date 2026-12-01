@@ -49,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,11 +90,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
-        // Remet l'orientation choisie avec le bouton ⟳ (portrait ou paysage)
-        getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_ORIENTATION, -99)
-            .takeIf { it != -99 }?.let { requestedOrientation = it }
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Remet l'orientation choisie avec le bouton ⟳ (portrait ou paysage) et le thème choisi
+        prefs.getInt(KEY_ORIENTATION, -99).takeIf { it != -99 }?.let { requestedOrientation = it }
+        Ui.theme = Themes.load(prefs)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Ui.Accent, onPrimary = Color.Black)) {
+            val scheme = if (Ui.theme.light) lightColorScheme(primary = Ui.Accent, onPrimary = Color.White)
+                else darkColorScheme(primary = Ui.Accent, onPrimary = Color.Black)
+            MaterialTheme(colorScheme = scheme) {
                 Dashboard()
             }
         }
@@ -123,11 +127,19 @@ private fun loadPlace(prefs: android.content.SharedPreferences, key: String): Ge
 private val DEFAULT_SERVER = BuildConfig.SERVER_URL.ifBlank { "http://192.168.1.10:8989" }
 
 /** Les « apps » du dock. */
-enum class Tab(val label: String, val symbol: String, val color: Color) {
-    NAV("Plans", "➤", Ui.NavColor),
-    MUSIC("Musique", "♪", Ui.MusicColor),
-    PHONE("Appels", "✆", Ui.PhoneColor),
-    SETTINGS("Réglages", "⚙", Ui.SettingsColor),
+enum class Tab(val label: String, val symbol: String) {
+    NAV("Plans", "➤"),
+    MUSIC("Musique", "♪"),
+    PHONE("Appels", "✆"),
+    SETTINGS("Réglages", "⚙");
+
+    /** Couleur de l'onglet, prise dans le thème choisi. */
+    val color: Color get() = when (this) {
+        NAV -> Ui.NavColor
+        MUSIC -> Ui.MusicColor
+        PHONE -> Ui.PhoneColor
+        SETTINGS -> Ui.SettingsColor
+    }
 }
 
 @Composable
@@ -181,23 +193,41 @@ fun Dashboard() {
     val voice = remember { VoiceGuide(context).also { it.enabled = prefs.getBoolean(KEY_VOICE, true) } }
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
     val music = rememberMusicState()
+    // Affichage : plein écran et disposition des widgets (réglables dans Réglages)
+    val display = remember { DisplayPrefs(prefs) }
+    ApplyFullscreen(display.fullscreen)
+    val (phoneBattery, phoneCharging) = rememberPhoneBattery()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { granted -> hasPermission = granted.values.any { it } }
-
-    LaunchedEffect(Unit) {
-        if (!hasPermission) {
-            permissionLauncher.launch(arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-            ))
-        }
+    ) { granted -> hasPermission = granted.values.any { it } || hasLocationPermission(context) }
+    val askLocation = {
+        permissionLauncher.launch(arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ))
     }
 
-    // Écoute du GPS : position + vitesse, une fois par seconde
+    LaunchedEffect(Unit) {
+        if (!hasPermission) askLocation()
+    }
+    // Localisation du téléphone allumée ? (et autorisation donnée depuis les paramètres d'Android ?)
+    val locationOn = rememberLocationEnabled()
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) hasPermission = hasLocationPermission(context)
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    // Fenêtre « Activer la localisation » : masquée avec « Plus tard » jusqu'au prochain problème
+    var locationPromptHidden by remember { mutableStateOf(false) }
+    LaunchedEffect(hasPermission, locationOn) { if (hasPermission && locationOn) locationPromptHidden = false }
+
+    // Écoute du GPS : position + vitesse, une fois par seconde (relancée quand on rallume la localisation)
     if (hasPermission) {
-        DisposableEffect(Unit) {
+        DisposableEffect(locationOn) {
             val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
             // GPS et réseau (Wi-Fi/antennes) arrivent tous les deux ici. La position « réseau » est
             // souvent fausse de 100 à 300 m : on l'ignore tant qu'on a un fix GPS de moins de 10 s.
@@ -284,13 +314,20 @@ fun Dashboard() {
 
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    // Bouton ⟳ : bascule entre portrait et paysage, et s'en souvient
-    val rotate: () -> Unit = {
-        val next = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    var orientation by remember { mutableStateOf(prefs.getInt(KEY_ORIENTATION, -99).takeIf { it != -99 }) }
+    val setOrientation: (Int) -> Unit = { next ->
         (context as? Activity)?.requestedOrientation = next
+        orientation = next
         prefs.edit().putInt(KEY_ORIENTATION, next).apply()
     }
+    // Bouton ⟳ : bascule entre portrait et paysage, et s'en souvient
+    val rotate: () -> Unit = {
+        setOrientation(if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
+    }
+    val layout = display.layout(landscape)
+    val toggleFullscreen = { display.changeFullscreen(!display.fullscreen) }
+    val statusInfo = StatusInfo(display.fullscreen, phoneBattery, phoneCharging)
 
     // Le contenu de l'onglet choisi (Plans, Musique, Appels, Réglages)
     val content: @Composable () -> Unit = {
@@ -306,7 +343,7 @@ fun Dashboard() {
                     status = status,
                     destination = endPlace?.label,
                     music = music,
-                    showBottom = !landscape,
+                    showBottom = false,
                     sheetOpen = sheetOpen,
                     recenter = recenterTick,
                     onOpenSheet = { sheetOpen = true },
@@ -356,49 +393,83 @@ fun Dashboard() {
                 Tab.MUSIC -> MusicScreen(music, Modifier.fillMaxSize())
                 Tab.PHONE -> PhoneScreen(prefs, moving) { callPermTick++ }
                 Tab.SETTINGS -> SettingsScreen(
-                    serverUrl = serverUrl,
-                    voiceOn = voice.enabled,
+                    SettingsActions(
+                        prefs = prefs,
+                        display = display,
+                        serverUrl = serverUrl,
+                        voiceOn = voice.enabled,
+                        orientation = orientation,
+                        onServerChange = {
+                            serverUrl = it
+                            prefs.edit().putString(KEY_SERVER, it).apply()
+                        },
+                        onVoiceChange = {
+                            voice.enabled = it
+                            prefs.edit().putBoolean(KEY_VOICE, it).apply()
+                        },
+                        onOrientation = setOrientation,
+                        onTestSos = { sos = true },
+                        onScooterChange = { scooter = it },
+                    ),
                     locked = moving,
-                    onServerChange = {
-                        serverUrl = it
-                        prefs.edit().putString(KEY_SERVER, it).apply()
-                    },
-                    onVoiceChange = {
-                        voice.enabled = it
-                        prefs.edit().putBoolean(KEY_VOICE, it).apply()
-                    },
-                    prefs = prefs,
-                    onTestSos = { sos = true },
-                    onScooterChange = { scooter = it },
+                    landscape = landscape,
                 )
             }
     }
 
+    // Les widgets (vitesse, musique, guidage), placés selon Réglages > Widgets
+    val widgetData = WidgetData(
+        kmh = kmh, music = music, navigating = navigating, route = route, progress = progress,
+        onOpenMusic = { tab = Tab.MUSIC },
+        onOpenNav = { selectTab(Tab.NAV); if (!navigating) sheetOpen = true },
+    )
+
     Box(Modifier.fillMaxSize()) {
     if (landscape) {
-        // Paysage : onglets à gauche, contenu au centre, vitesse et musique à droite
+        // Paysage : onglets, contenu et panneau de widgets, chacun du côté choisi
         Row(
             modifier = Modifier.fillMaxSize().neonGrid().safeDrawingPadding(),
         ) {
-            Sidebar(current = tab, onSelect = selectTab, navigating = navigating, progress = progress, onRotate = rotate)
-            Box(modifier = Modifier.weight(1.7f).fillMaxHeight().padding(8.dp)) { content() }
-            Column(
-                modifier = Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp, end = 8.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SpeedPanel(kmh, progress.takeIf { navigating }, Modifier.weight(1f).fillMaxWidth())
-                MusicPanel(music, Modifier.weight(1.3f).fillMaxWidth())
+            val bar = @Composable {
+                Sidebar(current = tab, onSelect = selectTab, status = statusInfo, onRotate = rotate, onFullscreen = toggleFullscreen)
             }
+            val panel = @Composable {
+                if (layout.widgets.isNotEmpty()) WidgetPanel(layout, true, widgetData,
+                    Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp).padding(
+                        // Petite marge seulement quand le panneau touche le bord de l'écran
+                        start = if (layout.panelBefore && !layout.barBefore) 8.dp else 0.dp,
+                        end = if (!layout.panelBefore && layout.barBefore) 8.dp else 0.dp))
+            }
+            if (layout.barBefore) bar()
+            if (layout.panelBefore) panel()
+            Box(modifier = Modifier.weight(1.7f).fillMaxHeight().padding(8.dp)) { content() }
+            if (!layout.panelBefore) panel()
+            if (!layout.barBefore) bar()
         }
     } else {
-        // Portrait : contenu plein écran, dock en bas
+        // Portrait : contenu en grand, rangée de widgets et barre d'onglets en haut ou en bas
         Column(
             modifier = Modifier.fillMaxSize().neonGrid().safeDrawingPadding(),
         ) {
+            val bar = @Composable {
+                Dock(current = tab, onSelect = selectTab, status = statusInfo, onRotate = rotate, onFullscreen = toggleFullscreen)
+            }
+            val panel = @Composable {
+                WidgetPanel(layout, false, widgetData, Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+            }
+            if (layout.barBefore) bar()
+            if (layout.panelBefore) panel()
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(8.dp)) { content() }
-            Dock(current = tab, onSelect = selectTab, navigating = navigating, progress = progress, onRotate = rotate)
+            if (!layout.panelBefore) panel()
+            if (!layout.barBefore) bar()
         }
     }
+        // Fenêtre pour activer la localisation, en haut de l'écran
+        if ((!hasPermission || !locationOn) && !locationPromptHidden) {
+            Box(Modifier.safeDrawingPadding().align(Alignment.TopCenter).let { if (landscape) it.width(520.dp) else it }) {
+                LocationPrompt(hasPermission, locationOn, onAskPermission = askLocation) { locationPromptHidden = true }
+            }
+        }
         // Par-dessus tout : appel entrant en plein écran, ou bandeau « en appel »
         Box(Modifier.safeDrawingPadding()) { CallOverlay(call) }
         sos?.let { test -> SosOverlay(test, prefs, { location }, voice) { sos = null } }
@@ -444,7 +515,7 @@ private fun NavScreen(
     Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Ui.Radius))) {
         // La carte est recréée à chaque nouveau trajet : c'est ce qui se passait en tournant
         // l'écran, et c'est ce qui fait apparaître le trajet à coup sûr.
-        key(route) {
+        key(route, Ui.theme) {
             TrottMap(
                 location = location,
                 route = route,
@@ -567,7 +638,7 @@ private fun SearchSheet(
                     .clip(RoundedCornerShape(30.dp)).background(Ui.Accent)
                     .clickable(onClick = onGo),
                 contentAlignment = Alignment.Center,
-            ) { Text("C'est parti", color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+            ) { Text("C'est parti", color = Ui.onColor(Ui.Accent), fontSize = 22.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -598,7 +669,7 @@ private fun ManeuverCard(route: RoutingClient.Route, progress: Navigator.Progres
                 Box(
                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(Ui.Good),
                     contentAlignment = Alignment.Center,
-                ) { Text(Navigator.arrow(next.sign), color = Color.Black, fontSize = 32.sp, fontWeight = FontWeight.Bold) }
+                ) { Text(Navigator.arrow(next.sign), color = Ui.onColor(Ui.Good), fontSize = 32.sp, fontWeight = FontWeight.Bold) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(Navigator.formatDistance(progress.distanceToNext),
@@ -617,19 +688,6 @@ private fun ManeuverCard(route: RoutingClient.Route, progress: Navigator.Progres
 }
 
 @Composable
-private fun SpeedBadge(kmh: Int) {
-    Box(
-        modifier = Modifier.size(84.dp).neonCard(CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$kmh", color = if (kmh > 25) Ui.Warning else Ui.Text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-            Text("km/h", color = Ui.TextDim, fontSize = 12.sp)
-        }
-    }
-}
-
-@Composable
 fun FloatingCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Column(
         modifier = modifier
@@ -639,52 +697,65 @@ fun FloatingCard(modifier: Modifier = Modifier, content: @Composable () -> Unit)
     ) { content() }
 }
 
-/** Le dock du bas : l'heure, puis les grosses icônes des « apps ». */
+/** Ce qu'on affiche à côté des onglets : l'heure et la batterie du téléphone (plein écran seulement), la batterie de la trott. */
+class StatusInfo(val fullscreen: Boolean, val phoneBattery: Int?, val phoneCharging: Boolean)
+
+/** L'heure (plein écran) puis les jauges de batterie. */
 @Composable
-private fun Dock(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, progress: Navigator.Progress?, onRotate: () -> Unit) {
+private fun StatusBlock(s: StatusInfo) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(10_000) } }
-    Row(
-        modifier = Modifier.fillMaxWidth().height(96.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(SimpleDateFormat("HH:mm", Locale.FRANCE).format(now), color = Ui.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            if (navigating && progress?.next != null) {
-                Text(Navigator.arrow(progress.next.sign) + " " + Navigator.formatDistance(progress.distanceToNext),
-                    color = Ui.TextDim, fontSize = 12.sp, maxLines = 1)
-            }
-        }
-        Tab.entries.forEach { t -> TabIcon(t, t == current) { onSelect(t) } }
-        RotateButton(onRotate)
+    Column(horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        // L'heure n'apparaît qu'en plein écran : sinon, elle est déjà en haut de l'écran
+        if (s.fullscreen) Text(SimpleDateFormat("HH:mm", Locale.FRANCE).format(now), color = Ui.Text, fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally))
+        BatteryGauge(GaugeIcon.SCOOTER, ScooterBattery.percent)
+        if (s.fullscreen) BatteryGauge(GaugeIcon.PHONE, s.phoneBattery, s.phoneCharging)
     }
 }
 
-/** Barre d'onglets verticale du mode paysage : l'heure puis les icônes. */
+/** La barre d'onglets du mode portrait : l'heure et les batteries, les grosses icônes, puis ⟳ et plein écran. */
 @Composable
-private fun Sidebar(current: Tab, onSelect: (Tab) -> Unit, navigating: Boolean, progress: Navigator.Progress?, onRotate: () -> Unit) {
-    var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) { while (true) { now = Date(); delay(10_000) } }
+private fun Dock(current: Tab, onSelect: (Tab) -> Unit, status: StatusInfo, onRotate: () -> Unit, onFullscreen: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(96.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        StatusBlock(status)
+        Tab.entries.forEach { t -> TabIcon(t, t == current, size = 54.dp) { onSelect(t) } }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            RotateButton(onRotate, 36.dp)
+            FullscreenButton(status.fullscreen, 36.dp, onFullscreen)
+        }
+    }
+}
+
+/** Barre d'onglets verticale du mode paysage : l'heure et les batteries, ⟳ et plein écran, puis les icônes. */
+@Composable
+private fun Sidebar(current: Tab, onSelect: (Tab) -> Unit, status: StatusInfo, onRotate: () -> Unit, onFullscreen: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxHeight().width(92.dp).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceEvenly,
     ) {
-        // L'heure et le bouton ⟳ en haut, pour qu'il reste visible même sur un petit écran
-        Text(SimpleDateFormat("HH:mm", Locale.FRANCE).format(now), color = Ui.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        RotateButton(onRotate)
-        Tab.entries.forEach { t -> TabIcon(t, t == current, size = 52.dp) { onSelect(t) } }
+        StatusBlock(status)
+        // ⟳ et plein écran côte à côte en haut, pour qu'ils restent visibles même sur un petit écran
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            RotateButton(onRotate, 38.dp)
+            FullscreenButton(status.fullscreen, 38.dp, onFullscreen)
+        }
+        Tab.entries.forEach { t -> TabIcon(t, t == current, size = 48.dp) { onSelect(t) } }
     }
 }
 
 /** Petit bouton rond ⟳ pour passer du portrait au paysage (et inversement). */
 @Composable
-private fun RotateButton(onClick: () -> Unit) {
+private fun RotateButton(onClick: () -> Unit, size: Dp = 44.dp) {
     Box(
-        modifier = Modifier.size(44.dp).neonCard(CircleShape).clickable(onClick = onClick),
+        modifier = Modifier.size(size).neonCard(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text("⟳", color = Ui.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+    ) { Text("⟳", color = Ui.Accent, fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold) }
 }
 
 /** Une icône d'onglet : carré arrondi coloré, avec un trait sous l'onglet actif. */
@@ -707,71 +778,6 @@ private fun TabIcon(t: Tab, selected: Boolean, size: Dp = 60.dp, onClick: () -> 
                 .clip(RoundedCornerShape(2.dp))
                 .background(if (selected) t.color else Color.Transparent),
         )
-    }
-}
-
-/** Panneau vitesse du mode paysage (en haut à droite). */
-@Composable
-private fun SpeedPanel(kmh: Int, progress: Navigator.Progress?, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.neonCard().padding(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("$kmh", color = if (kmh > 25) Ui.Warning else Ui.Text, fontSize = 72.sp, fontWeight = FontWeight.Bold)
-        Text("km/h", color = Ui.TextDim, fontSize = 18.sp)
-        if (progress != null && !progress.arrived) {
-            Spacer(Modifier.height(6.dp))
-            Text("Reste ${Navigator.formatDistance(progress.remaining)}", color = Ui.TextDim, fontSize = 15.sp)
-        }
-    }
-}
-
-@Composable
-private fun SettingsScreen(
-    serverUrl: String,
-    voiceOn: Boolean,
-    locked: Boolean,
-    onServerChange: (String) -> Unit,
-    onVoiceChange: (Boolean) -> Unit,
-    prefs: android.content.SharedPreferences,
-    onTestSos: () -> Unit,
-    onScooterChange: (ScooterModel) -> Unit,
-) {
-    var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
-    var voice by remember { mutableStateOf(voiceOn) }
-    Column(
-        modifier = Modifier.fillMaxSize().neonCard().padding(20.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("Réglages", color = Ui.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        if (locked) {
-            Text("Réglages bloqués en roulant.", color = Ui.Warning, fontSize = 18.sp)
-            return@Column
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Guidage vocal", color = Ui.Text, fontSize = 18.sp, modifier = Modifier.weight(1f))
-            Switch(checked = voice, onCheckedChange = { voice = it; onVoiceChange(it) })
-        }
-        Text("Serveur de routage", color = Ui.Text, fontSize = 18.sp)
-        OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PillButton("Enregistrer") { onServerChange(draft.trim()) }
-            if (BuildConfig.SERVER_URL.isNotBlank()) {
-                PillButton("Serveur en ligne", color = Ui.CardLight) {
-                    draft = BuildConfig.SERVER_URL; onServerChange(BuildConfig.SERVER_URL)
-                }
-            }
-        }
-        Text("Serveur en ligne : il marche partout, en 4G comme en Wi-Fi. Serveur local (ton PC) : seulement sur le même Wi-Fi, par exemple http://192.168.1.23:8989",
-            color = Ui.TextDim, fontSize = 14.sp)
-        val (km, trips) = TripStats.totals(LocalContext.current.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
-        Text("Compteur : %.1f km en %d trajet%s".format(km, trips, if (trips > 1) "s" else ""), color = Ui.TextDim, fontSize = 15.sp)
-        ScooterPicker(prefs, onScooterChange)
-        SosSettings(prefs, onTest = onTestSos)
-        UpdateSection()
-        Spacer(Modifier.weight(1f))
-        Text("TrottPlay ${BuildConfig.VERSION_NAME}", color = Ui.TextDim, fontSize = 13.sp)
     }
 }
 
@@ -812,56 +818,4 @@ private fun startGps(manager: LocationManager, listener: LocationListener) {
             manager.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
         }
     }
-}
-
-/** Réglages > Mise à jour : vérifie s'il y a une nouvelle version et l'installe. */
-@Composable
-private fun UpdateSection() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var message by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var found by remember { mutableStateOf<Updater.Release?>(null) }
-
-    Text("Mise à jour", color = Ui.Text, fontSize = 18.sp)
-    if (!Updater.available) {
-        Text("Disponible une fois le serveur en ligne installé sur ton VPS.", color = Ui.TextDim, fontSize = 14.sp)
-        return
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val release = found
-        if (release == null) {
-            PillButton("Rechercher une mise à jour", enabled = !busy) {
-                busy = true; message = "Recherche..."
-                scope.launch {
-                    message = try {
-                        val r = Updater.latest()
-                        if (r.code > BuildConfig.VERSION_CODE) { found = r; "Nouvelle version ${r.name} disponible." }
-                        else "Tu as déjà la dernière version."
-                    } catch (e: Exception) { "Impossible de vérifier : ${e.message ?: "serveur injoignable"}" }
-                    busy = false
-                }
-            }
-        } else {
-            PillButton("Installer ${release.name}", enabled = !busy) {
-                if (!Updater.canInstall(context)) {
-                    message = "Autorise TrottPlay à installer des applis, puis appuie à nouveau sur Installer."
-                    Updater.openInstallPermission(context)
-                    return@PillButton
-                }
-                busy = true; message = "Téléchargement..."
-                scope.launch {
-                    try {
-                        val apk = Updater.download(context) { p -> message = "Téléchargement... ${(p * 100).toInt()} %" }
-                        message = "Téléchargé. Confirme l'installation."
-                        Updater.install(context, apk)
-                    } catch (e: Exception) {
-                        message = "Échec du téléchargement : ${e.message ?: "erreur réseau"}"
-                    }
-                    busy = false
-                }
-            }
-        }
-    }
-    if (message.isNotBlank()) Text(message, color = Ui.TextDim, fontSize = 14.sp)
 }
