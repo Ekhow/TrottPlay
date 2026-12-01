@@ -4,14 +4,16 @@
 #   - un utilisateur système « trottplay » et le service systemd « trottplay »
 #   - un fichier nginx séparé /etc/nginx/sites-available/trottplay (adresse sslip.io dédiée)
 # Il ne modifie aucun autre fichier nginx, et ne recharge nginx que si « nginx -t » est OK.
-# Variables attendues : DOMAIN, API_KEY.
+# Variables attendues : DOMAIN, API_KEY, FRIENDS_PATH (adresse secrète de la page pour les amis).
 set -euo pipefail
 cd /opt/trottplay
 
 command -v java > /dev/null || { apt-get update -qq; apt-get install -y -qq openjdk-21-jre-headless; }
 command -v certbot > /dev/null || apt-get install -y -qq certbot
 id trottplay > /dev/null 2>&1 || useradd --system --home /opt/trottplay --shell /usr/sbin/nologin trottplay
-mkdir -p app /var/www/trottplay-acme
+mkdir -p app amis /var/www/trottplay-acme
+# Page d'installation pour les amis (copiée à chaque déploiement)
+if [ -d deploy/page-amis ]; then rm -rf amis && cp -r deploy/page-amis amis; fi
 
 # Nouveau graphe calculé par GitHub : on le bascule à la place de l'ancien
 if [ -d graph-new ]; then
@@ -51,7 +53,7 @@ if [ ! -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
     --non-interactive --agree-tos --register-unsafely-without-email \
     --deploy-hook "systemctl reload nginx"
 fi
-sed -e "s#__DOMAIN__#$DOMAIN#g" -e "s#__API_KEY__#$API_KEY#g" deploy/nginx-https.conf > "$SITE"
+sed -e "s#__DOMAIN__#$DOMAIN#g" -e "s#__API_KEY__#$API_KEY#g" -e "s#__FRIENDS_PATH__#$FRIENDS_PATH#g" deploy/nginx-https.conf > "$SITE"
 chmod 600 "$SITE"
 ln -sf "$SITE" /etc/nginx/sites-enabled/trottplay
 recharger_nginx

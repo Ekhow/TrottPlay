@@ -40,9 +40,11 @@ est évitée par prudence.
 
 | Fichier | À quoi il sert |
 | --- | --- |
-| `docker-compose.yml` | Décrit les deux programmes qui tournent sur le VPS : le serveur de routage et Caddy. |
-| `Caddyfile` | Réglages de Caddy : il met le HTTPS (cadenas) tout seul et refuse toute requête sans la clé TrottPlay. |
-| `installer.sh` | Lancé sur le VPS par GitHub : installe Docker si besoin, met la nouvelle carte en place et redémarre. |
+| `trottplay.service` | Fait tourner le serveur de routage en permanence sur le VPS (redémarre tout seul). |
+| `nginx-https.conf` | Fichier nginx à part, rien que pour TrottPlay : HTTPS, refuse toute requête sans la clé TrottPlay, sauf la page pour les amis. |
+| `installer.sh` | Lancé sur le VPS par GitHub : met la nouvelle carte et la page pour les amis en place, puis redémarre. |
+| `desinstaller.sh` | Retire complètement TrottPlay du VPS, sans toucher aux autres sites. |
+| `page-amis/` | La page web d'installation pour les amis (guide pas à pas + bouton « Installer TrottPlay »). |
 
 Le VPS n'a que 4 Go de mémoire, donc c'est GitHub qui fait le gros calcul de la carte,
 puis il l'envoie au VPS. L'adresse du serveur est du type `https://1-2-3-4.sslip.io`
@@ -128,3 +130,17 @@ verrouillage en roulant, mode économie de batterie.
   - `Weather` : prévisions de pluie minute par minute d'Open-Meteo (gratuit, sans compte). Seule une
     position arrondie à ~1 km est envoyée. Vérifié au départ puis toutes les 10 minutes en roulant,
     avec une annonce vocale si la pluie arrive.
+
+## Page d'installation pour les amis
+
+Une page web, hébergée sur le VPS, pour que tes amis installent TrottPlay tout seuls :
+un gros bouton « Installer TrottPlay » (télécharge toujours la dernière version) et un
+guide pas à pas (sources inconnues, Play Protect, autorisations, mises à jour).
+
+- Son adresse est **secrète** (du type `https://…sslip.io/amis-xxxxxxxxxxxx/`) : seuls ceux
+  qui ont le lien la trouvent. Elle s'affiche à la fin du workflow « Déployer le serveur »,
+  dans le résumé (section « Lien à envoyer à tes amis »).
+- La page ne donne accès qu'à elle-même, à l'APK et à son numéro de version. Tout le reste
+  du serveur demande toujours la clé TrottPlay.
+- Sur iPhone, elle explique que l'app n'existe pas encore ; sur ordinateur, elle propose de
+  copier le lien pour l'ouvrir sur le téléphone.

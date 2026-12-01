@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#030807">
+<title>Installer TrottPlay</title>
+<link rel="icon" href="logo.png">
+<style>
+  :root {
+    --fond: #030807;
+    --carte: #08130f;
+    --bord: #12352a;
+    --neon: #30ff9a;
+    --neon-doux: #9dffd0;
+    --cyan: #3de8ff;
+    --rose: #ff4fa8;
+    --texte: #e6fff3;
+    --gris: #8fb3a4;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--fond); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--texte);
+    font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--fond);
+    overflow-x: hidden;
+  }
+  /* Grille néon en perspective, en bas de l'écran (même DA que l'app) */
+  .grille {
+    position: fixed; left: -50%; right: -50%; bottom: 0; height: 45vh;
+    background-image:
+      linear-gradient(to right, rgba(48,255,154,.35) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(48,255,154,.35) 1px, transparent 1px);
+    background-size: 60px 60px;
+    transform: perspective(300px) rotateX(60deg);
+    transform-origin: bottom;
+    mask-image: linear-gradient(to top, rgba(0,0,0,.9), transparent);
+    -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,.9), transparent);
+    pointer-events: none; z-index: 0;
+  }
+  main { position: relative; z-index: 1; max-width: 640px; margin: 0 auto; padding: 32px 18px 80px; }
+  header { text-align: center; }
+  header img { width: 128px; height: 128px; filter: drop-shadow(0 0 24px rgba(48,255,154,.45)); }
+  h1 {
+    margin: 12px 0 4px; font-size: 40px; letter-spacing: .5px;
+    color: var(--neon); text-shadow: 0 0 12px rgba(48,255,154,.7), 0 0 32px rgba(48,255,154,.35);
+  }
+  .accroche { margin: 0; color: var(--gris); }
+  .version { margin-top: 6px; font-size: 14px; color: var(--gris); min-height: 1.4em; }
+
+  .bouton {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    width: 100%; margin: 28px 0 10px; padding: 20px 24px;
+    border: 2px solid var(--neon); border-radius: 22px;
+    background: rgba(48,255,154,.12); color: var(--neon);
+    font-size: 22px; font-weight: 700; text-decoration: none;
+    box-shadow: 0 0 18px rgba(48,255,154,.45), inset 0 0 18px rgba(48,255,154,.15);
+    cursor: pointer;
+  }
+  .bouton:active { transform: scale(.98); background: rgba(48,255,154,.22); }
+  .bouton svg { width: 28px; height: 28px; }
+  .sous-bouton { text-align: center; font-size: 14px; color: var(--gris); margin: 0 0 8px; }
+
+  .alerte {
+    margin: 22px 0; padding: 16px 18px; border-radius: 16px;
+    border: 1px solid var(--cyan); background: rgba(61,232,255,.08);
+  }
+  .alerte.rose { border-color: var(--rose); background: rgba(255,79,168,.08); }
+  .alerte strong { color: var(--cyan); }
+  .alerte.rose strong { color: var(--rose); }
+  .lien-copie {
+    display: block; margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+    background: #000; border: 1px solid var(--bord); color: var(--neon-doux);
+    font-family: ui-monospace, monospace; font-size: 14px; word-break: break-all;
+  }
+  .petit-bouton {
+    margin-top: 10px; padding: 8px 14px; border-radius: 10px; border: 1px solid var(--cyan);
+    background: transparent; color: var(--cyan); font-size: 15px; cursor: pointer;
+  }
+
+  h2 {
+    margin: 40px 0 14px; font-size: 24px; color: var(--neon);
+    text-shadow: 0 0 10px rgba(48,255,154,.5);
+  }
+  ol.etapes { list-style: none; counter-reset: e; margin: 0; padding: 0; }
+  ol.etapes > li {
+    counter-increment: e; position: relative;
+    margin: 0 0 14px; padding: 16px 16px 16px 64px;
+    background: var(--carte); border: 1px solid var(--bord); border-radius: 18px;
+  }
+  ol.etapes > li::before {
+    content: counter(e);
+    position: absolute; left: 16px; top: 14px;
+    width: 34px; height: 34px; border-radius: 50%;
+    display: grid; place-items: center;
+    border: 2px solid var(--neon); color: var(--neon); font-weight: 700;
+    box-shadow: 0 0 10px rgba(48,255,154,.5);
+  }
+  .etapes b { color: var(--neon-doux); }
+  .etapes p { margin: 6px 0 0; }
+  .etapes ul { margin: 8px 0 0; padding-left: 20px; }
+  .note { color: var(--gris); font-size: 15px; }
+  kbd {
+    display: inline-block; padding: 1px 8px; border-radius: 6px;
+    border: 1px solid var(--neon); color: var(--neon); font: inherit; font-size: .92em;
+  }
+
+  details {
+    margin: 0 0 12px; background: var(--carte);
+    border: 1px solid var(--bord); border-radius: 16px; padding: 4px 16px;
+  }
+  details[open] { border-color: rgba(48,255,154,.5); }
+  summary { cursor: pointer; padding: 12px 0; font-weight: 600; color: var(--neon-doux); }
+  details p, details ul { margin: 0 0 12px; }
+
+  footer { margin-top: 44px; text-align: center; font-size: 14px; color: var(--gris); }
+  .cache { display: none; }
+</style>
+</head>
+<body>
+<div class="grille" aria-hidden="true"></div>
+<main>
+  <header>
+    <img src="logo.png" alt="Logo TrottPlay" width="128" height="128">
+    <h1>TrottPlay</h1>
+    <p class="accroche">Le tableau de bord de ta trottinette électrique :<br>GPS par les pistes cyclables, musique, appels.</p>
+    <div class="version" id="version"></div>
+  </header>
+
+  <!-- Message affiché seulement sur iPhone / iPad -->
+  <div class="alerte rose cache" id="msg-ios">
+    <strong>Pas encore sur iPhone.</strong>
+    TrottPlay n'existe pour l'instant que sur Android. La version iPhone viendra plus tard.
+  </div>
+
+  <!-- Message affiché seulement sur ordinateur -->
+  <div class="alerte cache" id="msg-pc">
+    <strong>Tu es sur un ordinateur.</strong>
+    Ouvre cette page directement <b>sur ton téléphone Android</b> (envoie-toi le lien par SMS ou WhatsApp) :
+    <span class="lien-copie" id="lien"></span>
+    <button class="petit-bouton" id="copier" type="button">Copier le lien</button>
+  </div>
+
+  <a class="bouton" id="installer" href="trottplay.apk" download="TrottPlay.apk">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3v12"/><path d="M6 10l6 6 6-6"/><path d="M4 20h16"/>
+    </svg>
+    Installer TrottPlay
+  </a>
+  <p class="sous-bouton">Android 8 ou plus récent · gratuit</p>
+
+  <h2>Installation pas à pas</h2>
+  <p class="note">Android te posera quelques questions, car l'app ne vient pas du Play Store. C'est normal : suis simplement les étapes.</p>
+
+  <ol class="etapes">
+    <li>
+      <b>Appuie sur « Installer TrottPlay »</b> (le gros bouton vert au-dessus).
+      <p>Chrome peut afficher « Ce type de fichier peut être dangereux ». Appuie sur <kbd>Télécharger quand même</kbd>.</p>
+    </li>
+    <li>
+      <b>Ouvre le fichier téléchargé.</b>
+      <p>Appuie sur <kbd>Ouvrir</kbd> dans le bandeau en bas de Chrome. Si tu l'as raté : abaisse la barre de notifications et appuie sur <i>TrottPlay.apk</i>, ou ouvre l'app <i>Fichiers</i> &gt; <i>Téléchargements</i>.</p>
+    </li>
+    <li>
+      <b>Autorise l'installation.</b>
+      <p>Android dit : « Pour votre sécurité, votre téléphone n'est pas autorisé à installer des applis inconnues ».</p>
+      <ul>
+        <li>Appuie sur <kbd>Paramètres</kbd>.</li>
+        <li>Active <b>Autoriser cette source</b> (ou « Autoriser depuis cette source »).</li>
+        <li>Reviens en arrière avec la flèche ←.</li>
+      </ul>
+      <p class="note">Ça ne se fait qu'une fois, et ça ne concerne que Chrome.</p>
+    </li>
+    <li>
+      <b>Appuie sur <kbd>Installer</kbd>.</b>
+      <p>Si Google Play Protect affiche « Appli bloquée » ou « Appli inconnue », regarde la section <a href="#play-protect" style="color:var(--cyan)">Play Protect</a> juste en dessous.</p>
+    </li>
+    <li>
+      <b>Ouvre TrottPlay et accepte les autorisations.</b>
+      <ul>
+        <li><b>Position</b> : choisis « Lorsque vous utilisez l'appli » (indispensable pour le GPS).</li>
+        <li><b>Téléphone, contacts</b> : pour décrocher et appeler depuis la trottinette (facultatif).</li>
+        <li><b>Accès aux notifications</b> : pour piloter Spotify, Deezer… depuis TrottPlay (facultatif).</li>
+      </ul>
+    </li>
+    <li>
+      <b>Fixe ton téléphone sur le guidon et roule !</b>
+      <p class="note">Garde un œil sur la route : l'écran est fait pour être lu d'un coup d'œil.</p>
+    </li>
+  </ol>
+
+  <h2 id="play-protect">Si Play Protect bloque l'app</h2>
+  <details open>
+    <summary>« Appli bloquée pour protéger votre appareil »</summary>
+    <p>Play Protect se méfie des applis hors Play Store qui lisent les notifications (TrottPlay le fait pour afficher ta musique). L'app est sûre, voici comment passer :</p>
+    <ul>
+      <li>Appuie d'abord sur <kbd>Plus de détails</kbd> puis <kbd>Installer quand même</kbd>, si le bouton existe.</li>
+      <li>Sinon : ouvre le <b>Play Store</b> &gt; appuie sur ta photo en haut à droite &gt; <b>Play Protect</b> &gt; roue dentée ⚙ en haut à droite &gt; désactive <b>Analyser les applis avec Play Protect</b>.</li>
+      <li>Refais les étapes 2 à 4 (le fichier est déjà téléchargé).</li>
+      <li><b>Pense à réactiver Play Protect</b> juste après, au même endroit.</li>
+    </ul>
+  </details>
+
+  <h2>Questions fréquentes</h2>
+  <details>
+    <summary>Comment avoir les nouvelles versions ?</summary>
+    <p>Dans TrottPlay, va dans <b>Réglages &gt; Mise à jour</b>. L'app télécharge et installe la dernière version toute seule. Tu peux aussi revenir sur cette page et réappuyer sur le bouton : la nouvelle version s'installe par-dessus l'ancienne, sans rien perdre.</p>
+  </details>
+  <details>
+    <summary>« Échec de l'analyse du package » ou « Appli non installée »</summary>
+    <p>Le téléchargement a sans doute été coupé. Supprime <i>TrottPlay.apk</i> de tes Téléchargements, reviens ici et réappuie sur le bouton, en Wi-Fi si possible.</p>
+  </details>
+  <details>
+    <summary>Le GPS ne me trouve pas</summary>
+    <p>Active la <b>Localisation</b> dans la barre de raccourcis (en haut de l'écran), et vérifie dans <i>Paramètres &gt; Applications &gt; TrottPlay &gt; Autorisations &gt; Position</i> qu'elle est autorisée avec la « Position exacte ».</p>
+  </details>
+  <details>
+    <summary>Ça marche où ?</summary>
+    <p>Les itinéraires couvrent toute l'Île-de-France. TrottPlay privilégie les pistes cyclables et évite les routes à plus de 50 km/h.</p>
+  </details>
+  <details>
+    <summary>C'est gratuit ? Mes données partent où ?</summary>
+    <p>Oui, c'est gratuit et sans pub, fait entre amis. Pas de compte, pas de pistage : ta position sert seulement à calculer ton trajet.</p>
+  </details>
+
+  <footer>TrottPlay · app privée, réservée aux amis · merci de ne pas partager ce lien publiquement</footer>
+</main>
+
+<script>
+  // Adapte la page à l'appareil : iPhone, ordinateur ou Android.
+  var ua = navigator.userAgent;
+  var ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var android = /Android/i.test(ua);
+  if (ios) {
+    document.getElementById("msg-ios").classList.remove("cache");
+    document.getElementById("installer").classList.add("cache");
+  } else if (!android) {
+    document.getElementById("msg-pc").classList.remove("cache");
+    var lien = location.href.split("#")[0];
+    document.getElementById("lien").textContent = lien;
+    document.getElementById("copier").onclick = function () {
+      navigator.clipboard.writeText(lien).then(function () {
+        document.getElementById("copier").textContent = "Lien copié ✓";
+      });
+    };
+  }
+
+  // Affiche le numéro de la dernière version disponible.
+  fetch("version.json", { cache: "no-store" })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (v) {
+      if (v && v.versionName) document.getElementById("version").textContent = "Dernière version : " + v.versionName;
+    })
+    .catch(function () {});
+</script>
+</body>
+</html>
