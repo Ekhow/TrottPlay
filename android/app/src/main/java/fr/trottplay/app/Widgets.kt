@@ -112,7 +112,7 @@ class DisplayPrefs(private val prefs: SharedPreferences) {
     var portrait by mutableStateOf(load("layout_port", ScreenLayout.DEFAULT_PORTRAIT))
         private set
 
-    fun setFullscreen(on: Boolean) { fullscreen = on; prefs.edit().putBoolean("fullscreen", on).apply() }
+    fun changeFullscreen(on: Boolean) { fullscreen = on; prefs.edit().putBoolean("fullscreen", on).apply() }
 
     fun layout(land: Boolean) = if (land) landscape else portrait
 

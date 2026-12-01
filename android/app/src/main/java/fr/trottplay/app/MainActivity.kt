@@ -326,7 +326,7 @@ fun Dashboard() {
             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
     }
     val layout = display.layout(landscape)
-    val toggleFullscreen = { display.setFullscreen(!display.fullscreen) }
+    val toggleFullscreen = { display.changeFullscreen(!display.fullscreen) }
     val statusInfo = StatusInfo(display.fullscreen, phoneBattery, phoneCharging)
 
     // Le contenu de l'onglet choisi (Plans, Musique, Appels, Réglages)

@@ -172,7 +172,7 @@ private fun ColumnScope.DisplaySettings(a: SettingsActions) {
         Themes.all.forEach { t -> ThemeCard(t, selected = Ui.theme.id == t.id) { Ui.theme = t; Themes.save(a.prefs, t) } }
     }
     SwitchRow("Plein écran", "Cache la barre du haut (heure, notifications). Glisse depuis le bord pour la revoir.",
-        a.display.fullscreen) { a.display.setFullscreen(it) }
+        a.display.fullscreen) { a.display.changeFullscreen(it) }
     Text("Orientation", color = Ui.Text, fontSize = 18.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val o = a.orientation
