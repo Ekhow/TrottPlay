@@ -66,6 +66,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Fenêtre Android « Activer la localisation ? » en un appui
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 
     // Carte open source (affiche les tuiles OpenStreetMap)
     implementation("org.maplibre.gl:android-sdk:12.3.1")
