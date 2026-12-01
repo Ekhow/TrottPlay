@@ -152,7 +152,9 @@ fun Dashboard() {
     var location by remember { mutableStateOf<Location?>(null) }
     var route by remember { mutableStateOf<RoutingClient.Route?>(null) }
     var status by remember { mutableStateOf("") }
-    var hasPermission by remember { mutableStateOf(hasLocationPermission(context)) }
+    // Position autorisée (même approximative) / position précise autorisée (nécessaire pour la vitesse)
+    var hasPermission by remember { mutableStateOf(hasAnyLocationPermission(context)) }
+    var precise by remember { mutableStateOf(hasLocationPermission(context)) }
     // Départ : null = ma position GPS. Arrivée : null = pas encore choisie.
     // Le trajet en cours est gardé en mémoire du téléphone : il survit au changement d'onglet,
     // au passage dans une autre app, et même si Android ferme TrottPlay en arrière-plan.
@@ -200,7 +202,7 @@ fun Dashboard() {
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { granted -> hasPermission = granted.values.any { it } || hasLocationPermission(context) }
+    ) { _ -> hasPermission = hasAnyLocationPermission(context); precise = hasLocationPermission(context) }
     val askLocation = {
         permissionLauncher.launch(arrayOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -209,36 +211,30 @@ fun Dashboard() {
     }
 
     LaunchedEffect(Unit) {
-        if (!hasPermission) askLocation()
+        if (!precise) askLocation()
     }
     // Localisation du téléphone allumée ? (et autorisation donnée depuis les paramètres d'Android ?)
     val locationOn = rememberLocationEnabled()
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) hasPermission = hasLocationPermission(context)
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                hasPermission = hasAnyLocationPermission(context); precise = hasLocationPermission(context)
+            }
         }
         lifecycle.addObserver(obs)
         onDispose { lifecycle.removeObserver(obs) }
     }
     // Fenêtre « Activer la localisation » : masquée avec « Plus tard » jusqu'au prochain problème
     var locationPromptHidden by remember { mutableStateOf(false) }
-    LaunchedEffect(hasPermission, locationOn) { if (hasPermission && locationOn) locationPromptHidden = false }
+    LaunchedEffect(precise, locationOn) { if (precise && locationOn) locationPromptHidden = false }
 
-    // Écoute du GPS : position + vitesse, une fois par seconde (relancée quand on rallume la localisation)
+    // Écoute du GPS : position + vitesse, une fois par seconde (relancée quand on rallume la localisation
+    // ou qu'on autorise la position précise)
     if (hasPermission) {
-        DisposableEffect(locationOn) {
-            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            // GPS et réseau (Wi-Fi/antennes) arrivent tous les deux ici. La position « réseau » est
-            // souvent fausse de 100 à 300 m : on l'ignore tant qu'on a un fix GPS de moins de 10 s.
-            val listener = LocationListener { new ->
-                val cur = location
-                val gpsFresh = cur != null && cur.provider == LocationManager.GPS_PROVIDER &&
-                    new.time - cur.time < 10_000
-                if (new.provider == LocationManager.GPS_PROVIDER || !gpsFresh) location = new
-            }
-            startGps(manager, listener)
-            onDispose { manager.removeUpdates(listener) }
+        DisposableEffect(locationOn, precise) {
+            val stop = startLocationUpdates(context) { new -> location = Positions.complete(location, new) }
+            onDispose { stop() }
         }
     }
 
@@ -465,9 +461,9 @@ fun Dashboard() {
         }
     }
         // Fenêtre pour activer la localisation, en haut de l'écran
-        if ((!hasPermission || !locationOn) && !locationPromptHidden) {
+        if ((!precise || !locationOn) && !locationPromptHidden) {
             Box(Modifier.safeDrawingPadding().align(Alignment.TopCenter).let { if (landscape) it.width(520.dp) else it }) {
-                LocationPrompt(hasPermission, locationOn, onAskPermission = askLocation) { locationPromptHidden = true }
+                LocationPrompt(hasPermission, precise, locationOn, onAskPermission = askLocation) { locationPromptHidden = true }
             }
         }
         // Par-dessus tout : appel entrant en plein écran, ou bandeau « en appel »
@@ -806,16 +802,10 @@ private fun friendlyError(e: Exception, serverUrl: String): String {
     }
 }
 
+private fun hasAnyLocationPermission(context: Context) = hasLocationPermission(context) ||
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
 private fun hasLocationPermission(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
 
-@SuppressLint("MissingPermission")
-private fun startGps(manager: LocationManager, listener: LocationListener) {
-    for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
-        if (manager.isProviderEnabled(provider)) {
-            manager.requestLocationUpdates(provider, 1000L, 0f, listener)
-            manager.getLastKnownLocation(provider)?.let { listener.onLocationChanged(it) }
-        }
-    }
-}

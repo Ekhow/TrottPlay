@@ -419,7 +419,7 @@ fun rememberLocationEnabled(): Boolean {
  *   (un seul appui sur OK), sinon ouvre les paramètres de localisation.
  */
 @Composable
-fun LocationPrompt(hasPermission: Boolean, enabled: Boolean, onAskPermission: () -> Unit, onDismiss: () -> Unit) {
+fun LocationPrompt(hasPermission: Boolean, precise: Boolean, enabled: Boolean, onAskPermission: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
     var asked by remember { mutableStateOf(false) }
@@ -430,7 +430,7 @@ fun LocationPrompt(hasPermission: Boolean, enabled: Boolean, onAskPermission: ()
     }
 
     fun activate() {
-        if (!hasPermission) {
+        if (!precise) {
             val canAsk = activity?.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION) ?: true
             if (asked && !canAsk) {
                 // Refusée avec « Ne plus demander » : on ouvre la fiche de l'app (Autorisations > Position)
@@ -468,9 +468,13 @@ fun LocationPrompt(hasPermission: Boolean, enabled: Boolean, onAskPermission: ()
             Text("⌖", color = Ui.Warning, fontSize = 30.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(if (!hasPermission) "Position non autorisée" else "Localisation désactivée",
-                    color = Ui.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("Sans elle, pas de vitesse ni de guidage.", color = Ui.TextDim, fontSize = 14.sp)
+                Text(when {
+                    !hasPermission -> "Position non autorisée"
+                    !precise -> "Position précise désactivée"
+                    else -> "Localisation désactivée"
+                }, color = Ui.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(if (hasPermission && !precise) "Choisis « Position exacte » : sinon pas de vitesse et une position qui saute."
+                    else "Sans elle, pas de vitesse ni de guidage.", color = Ui.TextDim, fontSize = 14.sp)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
