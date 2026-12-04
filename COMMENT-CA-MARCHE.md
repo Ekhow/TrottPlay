@@ -40,9 +40,11 @@ est évitée par prudence.
 
 | Fichier | À quoi il sert |
 | --- | --- |
-| `docker-compose.yml` | Décrit les deux programmes qui tournent sur le VPS : le serveur de routage et Caddy. |
-| `Caddyfile` | Réglages de Caddy : il met le HTTPS (cadenas) tout seul et refuse toute requête sans la clé TrottPlay. |
-| `installer.sh` | Lancé sur le VPS par GitHub : installe Docker si besoin, met la nouvelle carte en place et redémarre. |
+| `trottplay.service` | Fait tourner le serveur de routage en permanence sur le VPS (redémarre tout seul). |
+| `nginx-https.conf` | Fichier nginx à part, rien que pour TrottPlay : HTTPS, refuse toute requête sans la clé TrottPlay, sauf la page pour les amis. |
+| `installer.sh` | Lancé sur le VPS par GitHub : met la nouvelle carte et la page pour les amis en place, puis redémarre. |
+| `desinstaller.sh` | Retire complètement TrottPlay du VPS, sans toucher aux autres sites. |
+| `page-amis/` | La page web d'installation pour les amis (guide pas à pas + bouton « Installer TrottPlay »). |
 
 Le VPS n'a que 4 Go de mémoire, donc c'est GitHub qui fait le gros calcul de la carte,
 puis il l'envoie au VPS. L'adresse du serveur est du type `https://1-2-3-4.sslip.io`
@@ -117,3 +119,28 @@ verrouillage en roulant, mode économie de batterie.
   `trottplay.apk` (avec la clé TrottPlay) et ouvre l'installeur d'Android. Le workflow « APK Android »
   dépose chaque nouvel APK sur le VPS (`/opt/trottplay/app/`), servi par Caddy. Le numéro de version
   augmente tout seul à chaque fabrication (`100 + numéro du build GitHub`).
+
+## Version 0.6 : trott garée, bilan du trajet, alerte pluie
+
+- `Extras.kt` regroupe les trois fonctions :
+  - `Parking` : la position de la trott est notée à la fin de chaque trajet (ou avec « Garer ma trott ici »).
+    Elle s'affiche sur la carte (rond cyan « P ») et dans une pastille avec la distance.
+  - `TripStats` : additionne la distance réellement parcourue (GPS), le temps, la vitesse moyenne et
+    maximale. Un bilan s'affiche à l'arrivée ; le total de tous les trajets est dans Réglages.
+  - `Weather` : prévisions de pluie minute par minute d'Open-Meteo (gratuit, sans compte). Seule une
+    position arrondie à ~1 km est envoyée. Vérifié au départ puis toutes les 10 minutes en roulant,
+    avec une annonce vocale si la pluie arrive.
+
+## Page d'installation pour les amis
+
+Une page web, hébergée sur le VPS, pour que tes amis installent TrottPlay tout seuls :
+un gros bouton « Installer TrottPlay » (télécharge toujours la dernière version) et un
+guide pas à pas (sources inconnues, Play Protect, autorisations, mises à jour).
+
+- Son adresse est **secrète** (du type `https://…sslip.io/amis-xxxxxxxxxxxx/`) : seuls ceux
+  qui ont le lien la trouvent. Elle s'affiche à la fin du workflow « Déployer le serveur »,
+  dans le résumé (section « Lien à envoyer à tes amis »).
+- La page ne donne accès qu'à elle-même, à l'APK et à son numéro de version. Tout le reste
+  du serveur demande toujours la clé TrottPlay.
+- Sur iPhone, elle explique que l'app n'existe pas encore ; sur ordinateur, elle propose de
+  copier le lien pour l'ouvrir sur le téléphone.

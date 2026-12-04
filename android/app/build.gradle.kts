@@ -18,7 +18,7 @@ android {
         versionCode = 100 + (build ?: 0)
         versionName = "0.5" + (build?.let { ".$it" } ?: "-local")
 
-        // Adresse du serveur en ligne et clé d'accès, fournies par GitHub au moment
+        // Adresse du serveur en ligne (VPS, en service depuis le 30/11) et clé d'accès, fournies par GitHub au moment
         // de fabriquer l'APK (jamais écrites dans le code). Vides en local.
         val server = System.getenv("TROTTPLAY_SERVER") ?: ""
         val key = System.getenv("TROTTPLAY_KEY") ?: ""
@@ -66,6 +66,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Fenêtre Android « Activer la localisation ? » en un appui
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 
     // Carte open source (affiche les tuiles OpenStreetMap)
     implementation("org.maplibre.gl:android-sdk:12.3.1")

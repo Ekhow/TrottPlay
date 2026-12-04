@@ -5,8 +5,9 @@ name: Déployer le serveur
 
 on:
   push:
-    # prototype-navigation : temporaire, pour tester le VPS avant le merge
-    branches: [main, prototype-navigation]
+    # Pas de déploiement automatique depuis la branche de test : le VPS héberge aussi
+    # d'autres sites, on ne déploie qu'après vérification.
+    branches: [main, prototype-navigation]  # prototype-navigation : validé par Ekhow le 30/11, à retirer après le merge
     paths: ["server/**", ".github/workflows/deployer-serveur.yml"]
   schedule:
     - cron: "0 3 * * 1"
@@ -63,7 +64,9 @@ jobs:
           # Config du VPS : graphe lu depuis le disque (MMAP) pour économiser la RAM.
           sed -e 's#^  graph.location: .*#  graph.location: graph-cache#' \
               -e 's#^  graph.dataaccess.default_type: .*#  graph.dataaccess.default_type: MMAP#' \
+              -e 's#bind_host: 0.0.0.0#bind_host: 127.0.0.1#' \
               config.yml > data/config-vps.yml
+          grep -q 'bind_host: 127.0.0.1' data/config-vps.yml
           # Config du calcul ici : même chose, mais le résultat va dans graph-new/.
           sed -e "s#^  datareader.file: .*#  datareader.file: $PWD/data/ile-de-france-latest.osm.pbf#" \
               -e "s#^  graph.location: .*#  graph.location: $PWD/data/graph-new#" \
@@ -97,6 +100,8 @@ jobs:
           echo "::add-mask::$API_KEY"
           echo "API_KEY=$API_KEY" >> "$GITHUB_ENV"
           echo "DOMAIN=$(echo "$VPS_HOST" | tr . -).sslip.io" >> "$GITHUB_ENV"
+          # Adresse secrète de la page d'installation pour les amis (dérivée du secret, stable).
+          echo "FRIENDS_PATH=amis-$(printf 'amis:%s' "$VPS_SSH_KEY" | sha256sum | cut -c1-12)" >> "$GITHUB_ENV"
           if [ "$VPS_USER" = "root" ]; then echo "SUDO=" >> "$GITHUB_ENV"; else echo "SUDO=sudo" >> "$GITHUB_ENV"; fi
 
       - name: Envoyer les fichiers sur le VPS
@@ -106,13 +111,15 @@ jobs:
           scp -i ~/.ssh/vps data/graphhopper.jar "$VPS_USER@$VPS_HOST:/opt/trottplay/graphhopper.jar"
           scp -i ~/.ssh/vps data/config-vps.yml "$VPS_USER@$VPS_HOST:/opt/trottplay/config-vps.yml"
           scp -i ~/.ssh/vps -r profils "$VPS_USER@$VPS_HOST:/opt/trottplay/"
-          scp -i ~/.ssh/vps deploy/docker-compose.yml deploy/Caddyfile deploy/installer.sh "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
+          scp -i ~/.ssh/vps deploy/trottplay.service deploy/nginx-http.conf deploy/nginx-https.conf deploy/installer.sh deploy/desinstaller.sh "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
+          $S "rm -rf /opt/trottplay/deploy/page-amis"
+          scp -i ~/.ssh/vps -r deploy/page-amis "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
           tar -C data -czf - graph-new | $S "tar -xzf - -C /opt/trottplay"
 
       - name: Installer et redémarrer
         run: |
           ssh -i ~/.ssh/vps "$VPS_USER@$VPS_HOST" \
-            "$SUDO env DOMAIN=$DOMAIN API_KEY=$API_KEY bash /opt/trottplay/deploy/installer.sh"
+            "$SUDO env DOMAIN=$DOMAIN API_KEY=$API_KEY FRIENDS_PATH=$FRIENDS_PATH bash /opt/trottplay/deploy/installer.sh"
 
       - name: Vérifier que le serveur répond
         run: |
@@ -120,9 +127,19 @@ jobs:
             if curl -sf -H "X-TrottPlay-Key: $API_KEY" "https://$DOMAIN/info" > /dev/null; then
               echo "Serveur en ligne : https://$DOMAIN"
               python3 tests/verifier_itineraires.py "https://$DOMAIN" tests/trajets.json --cle "$API_KEY"
+              # Page pour les amis : elle doit répondre SANS clé, et le reste doit rester fermé.
+              curl -sf "https://$DOMAIN/$FRIENDS_PATH/" | grep -q "Installer TrottPlay" || { echo "::error::La page pour les amis ne répond pas"; exit 1; }
+              code=$(curl -s -o /dev/null -w '%{http_code}' "https://$DOMAIN/info")
+              [ "$code" = 403 ] || { echo "::error::Le serveur répond sans clé (code $code) : il devrait refuser"; exit 1; }
+              {
+                echo "## Lien à envoyer à tes amis"
+                echo ""
+                echo "https://$DOMAIN/$FRIENDS_PATH/"
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "Page pour les amis : https://$DOMAIN/$FRIENDS_PATH/"
               exit 0
             fi
             sleep 15
           done
-          echo "::error::Le serveur ne répond pas sur https://$DOMAIN (ports 80 et 443 ouverts dans le pare-feu IONOS ?)"
+          echo "::error::Le serveur ne répond pas sur https://$DOMAIN (voir l'étape « Installer et redémarrer »)"
           exit 1

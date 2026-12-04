@@ -100,7 +100,12 @@ class MusicController(private val context: Context, private val onChange: (NowPl
         if (c == null || m == null) { onChange(null); return }
         val pm = context.packageManager
         val pkg = c.packageName
-        val appName = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+        // Nom lisible de l'app : celui d'Android, sinon notre liste, sinon le nom technique raccourci
+        val appName = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }
+            .getOrNull()?.takeIf { it != pkg }
+            ?: APP_NAMES[pkg]
+            ?: pkg.split('.').filter { it !in setOf("com", "android", "app", "music", "fr", "org") }
+                .lastOrNull()?.replaceFirstChar { it.uppercase() } ?: pkg
         val appIcon = runCatching { pm.getApplicationIcon(pkg).toBitmap(96, 96) }.getOrNull()
         val artwork = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
         val state = c.playbackState
@@ -129,6 +134,19 @@ class MusicController(private val context: Context, private val onChange: (NowPl
 
     companion object {
         /** Couleurs officielles des principales apps de musique. */
+        /** Noms d'affichage des apps de musique courantes (au cas où Android ne les donne pas). */
+        private val APP_NAMES = mapOf(
+            "com.spotify.music" to "Spotify",
+            "deezer.android.app" to "Deezer",
+            "com.google.android.apps.youtube.music" to "YouTube Music",
+            "com.apple.android.music" to "Apple Music",
+            "com.amazon.mp3" to "Amazon Music",
+            "com.soundcloud.android" to "SoundCloud",
+            "com.aspiro.tidal" to "Tidal",
+            "com.google.android.youtube" to "YouTube",
+            "com.qobuz.music" to "Qobuz",
+            "radio.fr" to "radio.fr",
+        )
         private val BRAND_COLORS = mapOf(
             "com.spotify.music" to 0xFF1DB954.toInt(),
             "deezer.android.app" to 0xFFA238FF.toInt(),

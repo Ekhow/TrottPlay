@@ -93,6 +93,7 @@ object ScooterLink {
         queue.clear(); writing = false
         reassembler.reset()
         _state.update { it.copy(status = "Désactivé", connected = false, speedKmh = null, batteryPct = null) }
+        ScooterBattery.percent = null
     }
 
     private fun adapter(): BluetoothAdapter? =
@@ -318,6 +319,8 @@ object ScooterLink {
             val battery = all[s.batteryDp]?.number?.toInt()?.takeIf { it in 0..100 }
             st.copy(dataPoints = all, speedKmh = speed ?: st.speedKmh, batteryPct = battery ?: st.batteryPct)
         }
+        // Jauge « batterie de la trott » affichée à côté des onglets
+        _state.value.batteryPct?.let { ScooterBattery.percent = it }
     }
 
     // --- Journal ---
