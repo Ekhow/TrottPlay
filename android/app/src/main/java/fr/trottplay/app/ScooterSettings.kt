@@ -164,9 +164,12 @@ fun ScooterSection() {
             color = Ui.Text, fontSize = 16.sp)
     }
     if (state.frameHex.isNotEmpty()) {
-        Text("Dernier message reçu (n° ${state.frameCount}) :", color = Ui.TextDim, fontSize = 14.sp)
+        Text("Derniers messages reçus par type (n° ${state.frameCount}) :", color = Ui.TextDim, fontSize = 14.sp)
         Text(state.frameHex, color = Ui.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
-        Text("Octets qui bougent : " + state.changing.sorted().joinToString(", ").ifEmpty { "aucun pour l'instant" },
+        state.speedRaw?.let {
+            Text("Valeur vitesse brute : $it   (compare avec le compteur de la trott)", color = Ui.Accent, fontSize = 18.sp)
+        }
+        Text("Octets qui bougent (type:position) : " + state.changing.sorted().joinToString(", ").ifEmpty { "aucun pour l'instant" },
             color = Ui.TextDim, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
     }
     if (state.dataPoints.isNotEmpty()) {

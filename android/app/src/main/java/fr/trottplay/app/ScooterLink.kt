@@ -50,7 +50,9 @@ object ScooterLink {
         val frameHex: String = "",
         val frameCount: Int = 0,
         /** Positions des octets qui ont déjà changé d'un message à l'autre (pour trouver la vitesse). */
-        val changing: Set<Int> = emptySet(),
+        val changing: Set<String> = emptySet(),
+        /** Valeur brute candidate pour la vitesse (trame 21, octets 5-6), en attendant l'étalonnage. */
+        val speedRaw: Int? = null,
         val log: List<String> = emptyList(),
     )
 
@@ -67,7 +69,7 @@ object ScooterLink {
     private val PLAIN_NOTIFY = uuid16(0xFF61)
     private var plain = false
     private var plainBuffer = ByteArray(0)
-    private var lastFrame: ByteArray? = null
+    private val lastFrames = mutableMapOf<Int, ByteArray>()
 
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
@@ -168,7 +170,7 @@ object ScooterLink {
         setStatus("Connexion à ${device.address}...")
         seq = 1; protocolVersion = 2; reassembler.reset(); queue.clear(); writing = false
         keys = settings?.takeIf { it.ready }?.let { TuyaBleProtocol.Keys(it.localKey) }
-        plain = false; plainBuffer = ByteArray(0); lastFrame = null
+        plain = false; plainBuffer = ByteArray(0); lastFrames.clear()
         gatt = if (Build.VERSION.SDK_INT >= 23) device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
             else device.connectGatt(ctx, false, callback)
     }
@@ -306,10 +308,16 @@ object ScooterLink {
     }
 
     /**
-     * iSinwheel Club : chaque trame commence par 1A A1. Exemple à l'arrêt, batterie 99 % :
-     * 1A A1 20 03 12 00 00 00 63 00 00 00 32 00 00 00 00 20 20 20 01 03 0D E8 0A 1F F1
-     * octet 8 = batterie (0x63 = 99 %), octet 12 = limite de vitesse (0x32 = 50 km/h).
-     * La position de la vitesse reste à confirmer en roulant (Réglages > Trottinette).
+     * iSinwheel Club : chaque trame commence par 1A A1, l'octet 2 donne son type.
+     *
+     * Type 20 (état), à l'arrêt, batterie 99 % :
+     *   1A A1 20 03 12 00 00 00 63 00 00 00 32 00 00 00 00 20 20 20 01 03 0D E8 0A 1F F1
+     *   octet 8 = batterie (0x63 = 99 %), octet 12 = limite de vitesse (0x32 = 50 km/h).
+     * Type 21 (en roulant), roue en l'air vers 15 puis 25 km/h :
+     *   1A A1 21 03 12 39 00 58 16 0A 00 01 00 7F 01 00 00 00 00 13 0F 03 0D 21 3F 1F F1
+     *   1A A1 21 03 12 1E 01 58 16 32 00 01 00 7F 01 00 00 00 00 13 0F 03 0D 1A 4A 1F F1
+     *   octets 5-6 (nombre « petit-boutiste » : 57 puis 286) : sans doute la vitesse,
+     *   unité encore à confirmer en comparant avec le compteur de la trottinette.
      */
     private fun onPlainChunk(chunk: ByteArray) {
         val startsFrame = chunk.size >= 2 && chunk[0] == 0x1A.toByte() && chunk[1] == 0xA1.toByte()
@@ -325,18 +333,26 @@ object ScooterLink {
 
     private fun onPlainFrame(f: ByteArray) {
         val s = settings ?: return
-        val prev = lastFrame
-        lastFrame = f
-        val battery = f.getOrNull(8)?.toInt()?.and(0xFF)?.takeIf { it in 0..100 }
-        val speed = if (s.speedDp > 0) f.getOrNull(s.speedDp)?.toInt()?.and(0xFF)?.let { (it * s.speedScale).toFloat() } else null
+        if (f.size < 13) return
+        val type = f[2].toInt() and 0xFF
+        val prev = lastFrames[type]
+        lastFrames[type] = f
+        fun u8(i: Int) = f[i].toInt() and 0xFF
+        val battery = if (type == 0x20) u8(8).takeIf { it in 0..100 } else null
+        val raw = if (type == 0x21) u8(5) or (u8(6) shl 8) else null
+        // Vitesse utilisée seulement une fois l'échelle réglée (Réglages > Trottinette, « N° vitesse » = 5)
+        val speed = if (raw != null && s.speedDp == 5) (raw * s.speedScale).toFloat() else null
         _state.update { st ->
-            val changed = if (prev == null) emptySet() else
-                f.indices.filter { it < prev.size && f[it] != prev[it] }.toSet()
+            val changed = if (prev == null) emptyList() else
+                f.indices.filter { it < prev.size && f[it] != prev[it] }.map { "%02X:%d".format(type, it) }
+            val hex = "%02X".format(type) + " → " + f.joinToString(" ") { "%02X".format(it) }
+            val others = st.frameHex.lines().filter { it.isNotBlank() && !it.startsWith("%02X ".format(type)) }
             st.copy(
-                frameHex = f.joinToString(" ") { "%02X".format(it) },
+                frameHex = (others + hex).sorted().joinToString("\n"),
                 frameCount = st.frameCount + 1,
                 changing = st.changing + changed,
                 batteryPct = battery ?: st.batteryPct,
+                speedRaw = raw ?: st.speedRaw,
                 speedKmh = speed ?: st.speedKmh,
             )
         }
