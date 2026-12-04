@@ -45,7 +45,14 @@ object ScooterLink {
         val batteryPct: Int? = null,
         /** Toutes les valeurs reçues, par numéro de DP, avec l'heure de la dernière mise à jour. */
         val dataPoints: Map<Int, TuyaBleProtocol.DataPoint> = emptyMap(),
-        val found: List<Pair<String, String>> = emptyList(),   // (adresse, nom) des appareils Tuya vus
+        val found: List<Pair<String, String>> = emptyList(),   // (adresse, nom) des appareils vus
+        /** Trottinettes « iSinwheel Club » (GT4...) : dernier message brut reçu, en hexadécimal. */
+        val frameHex: String = "",
+        val frameCount: Int = 0,
+        /** Positions des octets qui ont déjà changé d'un message à l'autre (pour trouver la vitesse). */
+        val changing: Set<String> = emptySet(),
+        /** Valeur brute candidate pour la vitesse (trame 21, octets 5-6), en attendant l'étalonnage. */
+        val speedRaw: Int? = null,
         val log: List<String> = emptyList(),
     )
 
@@ -58,6 +65,11 @@ object ScooterLink {
     private val CCCD = uuid16(0x2902)
     private val TUYA_SERVICES = listOf(uuid16(0xA201), uuid16(0xFD50), uuid16(0x1910))
     private const val TUYA_MANUFACTURER = 0x07D0
+    // Trottinettes de l'appli « iSinwheel Club » (GT4 Dual...) : infos envoyées en clair sur FF61
+    private val PLAIN_NOTIFY = uuid16(0xFF61)
+    private var plain = false
+    private var plainBuffer = ByteArray(0)
+    private val lastFrames = mutableMapOf<Int, ByteArray>()
 
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
@@ -78,7 +90,6 @@ object ScooterLink {
         stop()
         context = ctx.applicationContext
         settings = values
-        if (!values.ready) { setStatus("Identifiants manquants (localKey, uuid, deviceId)"); return }
         running = true
         retryDelay = 3_000L
         connectOrScan()
@@ -116,7 +127,10 @@ object ScooterLink {
             val tuya = rec.serviceUuids?.any { it.uuid in TUYA_SERVICES } == true ||
                 rec.serviceData?.keys?.any { it.uuid in TUYA_SERVICES } == true ||
                 rec.getManufacturerSpecificData(TUYA_MANUFACTURER) != null
-            if (!tuya) return
+            // iSinwheel Club : le nom (GT4DUAL...) ou « wheel » dans les données d'annonce
+            val raw = rec.bytes?.let { String(it, Charsets.ISO_8859_1) } ?: ""
+            val isinwheel = raw.contains("wheel") || (rec.deviceName ?: "").startsWith("GT", ignoreCase = true)
+            if (!tuya && !isinwheel) return
             val addr = result.device.address
             val name = rec.deviceName ?: result.device.name ?: "?"
             if (_state.value.found.none { it.first == addr }) {
@@ -155,7 +169,8 @@ object ScooterLink {
         val ctx = context ?: return
         setStatus("Connexion à ${device.address}...")
         seq = 1; protocolVersion = 2; reassembler.reset(); queue.clear(); writing = false
-        keys = TuyaBleProtocol.Keys(settings!!.localKey)
+        keys = settings?.takeIf { it.ready }?.let { TuyaBleProtocol.Keys(it.localKey) }
+        plain = false; plainBuffer = ByteArray(0); lastFrames.clear()
         gatt = if (Build.VERSION.SDK_INT >= 23) device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
             else device.connectGatt(ctx, false, callback)
     }
@@ -186,6 +201,18 @@ object ScooterLink {
             val notify = chars.firstOrNull { it.uuid in NOTIFY }
             val write = chars.firstOrNull { it.uuid in WRITE }
             log("Services : " + g.services.joinToString { shortUuid(it.uuid) })
+            val plainNotify = chars.firstOrNull { it.uuid == PLAIN_NOTIFY }
+            if (plainNotify != null) {
+                // iSinwheel Club : pas de clé, on écoute simplement FF61.
+                // On demande des messages plus longs que 20 octets (une trame en fait 27).
+                plain = true
+                if (!g.requestMtu(247)) subscribe(g, plainNotify)
+                return@post
+            }
+            if (keys == null) {
+                setStatus("Trottinette Tuya : il faut d'abord saisir localKey, uuid et deviceId")
+                g.disconnect(); return@post
+            }
             if (notify == null || write == null) {
                 setStatus("Ce n'est pas un appareil Tuya (services inattendus)")
                 g.disconnect(); return@post
@@ -197,9 +224,18 @@ object ScooterLink {
             writeDescriptor(g, d, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
         } }
 
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { main.post {
+            log("Taille des messages : $mtu")
+            g.services.flatMap { it.characteristics }.firstOrNull { it.uuid == PLAIN_NOTIFY }?.let { subscribe(g, it) }
+        } }
+
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) { main.post {
             log("Abonné aux messages de la trottinette")
-            sendDeviceInfo()
+            if (plain) {
+                retryDelay = 3_000L
+                _state.update { it.copy(connected = true) }
+                setStatus("Connectée")
+            } else sendDeviceInfo()
         } }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) { main.post {
@@ -265,7 +301,66 @@ object ScooterLink {
         }
     }
 
+    /** Active les notifications d'une caractéristique (écoute seule). */
+    private fun subscribe(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+        g.setCharacteristicNotification(c, true)
+        c.getDescriptor(CCCD)?.let { writeDescriptor(g, it, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) }
+    }
+
+    /**
+     * iSinwheel Club : chaque trame commence par 1A A1, l'octet 2 donne son type.
+     *
+     * Type 20 (état), à l'arrêt, batterie 99 % :
+     *   1A A1 20 03 12 00 00 00 63 00 00 00 32 00 00 00 00 20 20 20 01 03 0D E8 0A 1F F1
+     *   octet 8 = batterie (0x63 = 99 %), octet 12 = limite de vitesse (0x32 = 50 km/h).
+     * Type 21 (en roulant), roue en l'air vers 15 puis 25 km/h :
+     *   1A A1 21 03 12 39 00 58 16 0A 00 01 00 7F 01 00 00 00 00 13 0F 03 0D 21 3F 1F F1
+     *   1A A1 21 03 12 1E 01 58 16 32 00 01 00 7F 01 00 00 00 00 13 0F 03 0D 1A 4A 1F F1
+     *   octets 5-6 (nombre « petit-boutiste » : 57 puis 286) : sans doute la vitesse,
+     *   unité encore à confirmer en comparant avec le compteur de la trottinette.
+     */
+    private fun onPlainChunk(chunk: ByteArray) {
+        val startsFrame = chunk.size >= 2 && chunk[0] == 0x1A.toByte() && chunk[1] == 0xA1.toByte()
+        if (startsFrame) {
+            if (plainBuffer.isNotEmpty()) onPlainFrame(plainBuffer)
+            plainBuffer = chunk
+        } else {
+            if (plainBuffer.isEmpty()) return
+            plainBuffer += chunk
+        }
+        if (plainBuffer.size >= 27) { onPlainFrame(plainBuffer); plainBuffer = ByteArray(0) }
+    }
+
+    private fun onPlainFrame(f: ByteArray) {
+        val s = settings ?: return
+        if (f.size < 13) return
+        val type = f[2].toInt() and 0xFF
+        val prev = lastFrames[type]
+        lastFrames[type] = f
+        fun u8(i: Int) = f[i].toInt() and 0xFF
+        val battery = if (type == 0x20) u8(8).takeIf { it in 0..100 } else null
+        val raw = if (type == 0x21) u8(5) or (u8(6) shl 8) else null
+        // Vitesse utilisée seulement une fois l'échelle réglée (Réglages > Trottinette, « N° vitesse » = 5)
+        val speed = if (raw != null && s.speedDp == 5) (raw * s.speedScale).toFloat() else null
+        _state.update { st ->
+            val changed = if (prev == null) emptyList() else
+                f.indices.filter { it < prev.size && f[it] != prev[it] }.map { "%02X:%d".format(type, it) }
+            val hex = "%02X".format(type) + " → " + f.joinToString(" ") { "%02X".format(it) }
+            val others = st.frameHex.lines().filter { it.isNotBlank() && !it.startsWith("%02X ".format(type)) }
+            st.copy(
+                frameHex = (others + hex).sorted().joinToString("\n"),
+                frameCount = st.frameCount + 1,
+                changing = st.changing + changed,
+                batteryPct = battery ?: st.batteryPct,
+                speedRaw = raw ?: st.speedRaw,
+                speedKmh = speed ?: st.speedKmh,
+            )
+        }
+        _state.value.batteryPct?.let { ScooterBattery.percent = it }
+    }
+
     private fun onChunk(chunk: ByteArray) {
+        if (plain) { onPlainChunk(chunk); return }
         val k = keys ?: return
         val packet = runCatching { reassembler.add(chunk) }.getOrNull() ?: return
         val msg = runCatching { TuyaBleProtocol.decrypt(k, packet) }.getOrElse {

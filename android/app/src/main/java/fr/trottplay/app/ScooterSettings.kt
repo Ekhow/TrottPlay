@@ -123,7 +123,7 @@ fun ScooterSection() {
             else apply(v.copy(enabled = on))
         })
     }
-    Text("Lecture seule : TrottPlay ne modifie jamais les réglages de la trottinette. Ferme l'appli iSinwheel avant : la trottinette n'accepte qu'une appli à la fois.",
+    Text("Lecture seule : TrottPlay ne modifie jamais les réglages de la trottinette. Ferme complètement l'appli iSinwheel Club avant (glisse-la hors des applis récentes) : la trottinette n'accepte qu'une appli à la fois. Pour la GT4 Dual, rien à saisir : active simplement l'interrupteur.",
         color = Ui.TextDim, fontSize = 14.sp)
 
     // Identifiants (voir le guide)
@@ -135,12 +135,13 @@ fun ScooterSection() {
     var speedScale by remember { mutableStateOf(v.speedScale.toString()) }
     var batteryDp by remember { mutableStateOf(v.batteryDp.takeIf { it > 0 }?.toString() ?: "") }
 
+    Text("Seulement pour les trottinettes Tuya (appli « isinwheel » / Smart Life) :", color = Ui.TextDim, fontSize = 14.sp)
     Field("localKey (16 caractères)", localKey) { localKey = it }
     Field("uuid", uuid) { uuid = it }
     Field("deviceId (id)", deviceId) { deviceId = it }
     Field("Adresse Bluetooth (vide = recherche auto)", address) { address = it }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Field("N° DP vitesse", speedDp, Modifier.weight(1f)) { speedDp = it.filter(Char::isDigit) }
+        Field("N° vitesse", speedDp, Modifier.weight(1f)) { speedDp = it.filter(Char::isDigit) }
         Field("× échelle", speedScale, Modifier.weight(1f)) { speedScale = it }
         Field("N° DP batterie", batteryDp, Modifier.weight(1f)) { batteryDp = it.filter(Char::isDigit) }
     }
@@ -161,6 +162,15 @@ fun ScooterSection() {
     if (state.connected) {
         Text("Vitesse : ${state.speedKmh?.let { "%.1f km/h".format(it) } ?: "?"}   Batterie : ${state.batteryPct?.let { "$it %" } ?: "?"}",
             color = Ui.Text, fontSize = 16.sp)
+    }
+    if (state.frameHex.isNotEmpty()) {
+        Text("Derniers messages reçus par type (n° ${state.frameCount}) :", color = Ui.TextDim, fontSize = 14.sp)
+        Text(state.frameHex, color = Ui.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+        state.speedRaw?.let {
+            Text("Valeur vitesse brute : $it   (compare avec le compteur de la trott)", color = Ui.Accent, fontSize = 18.sp)
+        }
+        Text("Octets qui bougent (type:position) : " + state.changing.sorted().joinToString(", ").ifEmpty { "aucun pour l'instant" },
+            color = Ui.TextDim, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
     }
     if (state.dataPoints.isNotEmpty()) {
         Text("Valeurs reçues (roule un peu : celle qui suit ta vitesse est la bonne)", color = Ui.TextDim, fontSize = 14.sp)
