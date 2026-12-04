@@ -53,6 +53,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +95,8 @@ class MainActivity : ComponentActivity() {
         // Remet l'orientation choisie avec le bouton ⟳ (portrait ou paysage) et le thème choisi
         prefs.getInt(KEY_ORIENTATION, -99).takeIf { it != -99 }?.let { requestedOrientation = it }
         Ui.theme = Themes.load(prefs)
+        // Trottinette en Bluetooth (si activé dans les Réglages)
+        ScooterSettings.startIfEnabled(this)
         setContent {
             val scheme = if (Ui.theme.light) lightColorScheme(primary = Ui.Accent, onPrimary = Color.White)
                 else darkColorScheme(primary = Ui.Accent, onPrimary = Color.Black)
@@ -303,7 +306,9 @@ fun Dashboard() {
         }
     }
 
-    val kmh = ((location?.speed ?: 0f) * 3.6f).toInt()
+    // Vitesse : celle de la trottinette si elle est connectée en Bluetooth, sinon celle du GPS
+    val scooterLink by ScooterLink.state.collectAsState()
+    val kmh = scooterLink.speedKmh?.toInt() ?: ((location?.speed ?: 0f) * 3.6f).toInt()
     // Verrouillage en roulant : au-dessus de 5 km/h, pas de saisie ni de menus
     val moving = kmh >= 5
     val navigating = route != null && !searching

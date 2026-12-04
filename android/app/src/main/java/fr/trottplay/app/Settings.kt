@@ -117,8 +117,9 @@ fun SettingsScreen(a: SettingsActions, locked: Boolean, landscape: Boolean) {
                 ScooterPicker(a.prefs, a.onScooterChange)
                 Text("Batterie de la trott", color = Ui.Text, fontSize = 18.sp)
                 BatteryGauge(GaugeIcon.SCOOTER, ScooterBattery.percent)
-                Text("La jauge s'affiche à côté des onglets. Elle se remplira quand la lecture Bluetooth de la trottinette sera prête (à tester au retour de réparation).",
+                Text("La jauge s'affiche à côté des onglets. Elle se remplit quand la lecture Bluetooth ci-dessous est connectée.",
                     color = Ui.TextDim, fontSize = 14.sp)
+                ScooterSection()
             }
             Section.SAFETY -> SosSettings(a.prefs, onTest = a.onTestSos)
             Section.UPDATE -> {
