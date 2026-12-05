@@ -167,7 +167,26 @@ fun ScooterSection() {
         Text("Derniers messages reçus par type (n° ${state.frameCount}) :", color = Ui.TextDim, fontSize = 14.sp)
         Text(state.frameHex, color = Ui.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
         state.speedRaw?.let {
-            Text("Valeur vitesse brute : $it   (compare avec le compteur de la trott)", color = Ui.Accent, fontSize = 18.sp)
+            Text("Valeur brute (trame 21, octets 5-6) : $it   (pas la vitesse : sans doute la puissance)", color = Ui.TextDim, fontSize = 14.sp)
+        }
+        // Enregistrer une balade : chaque message de la trott + la vitesse GPS, à m'envoyer
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Enregistrer une balade", color = Ui.Text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            Switch(checked = state.recording, onCheckedChange = { ScooterLink.setRecording(ctx, it) })
+        }
+        if (state.recording || state.recordedLines > 0) {
+            Text("${state.recordedLines} messages enregistrés", color = Ui.TextDim, fontSize = 14.sp)
+        }
+        if (!state.recording && ScooterLink.recordFile(ctx).length() > 100) {
+            PillButton("Partager l'enregistrement", color = Ui.CardLight) {
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fichiers", ScooterLink.recordFile(ctx))
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                ctx.startActivity(android.content.Intent.createChooser(send, "Envoyer l'enregistrement"))
+            }
         }
         Text("Octets qui bougent (type:position) : " + state.changing.sorted().joinToString(", ").ifEmpty { "aucun pour l'instant" },
             color = Ui.TextDim, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
