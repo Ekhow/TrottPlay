@@ -44,6 +44,8 @@ jobs:
           echo "== nginx sites"; ls /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null || true
           echo "== Pare-feu local"; ufw status 2>/dev/null | head -5 || true
           echo "== Dossier TrottPlay"; ls /opt/trottplay 2>/dev/null || echo "absent"
+          echo "== Services TrottPlay"; for s in trottplay trottplay-depot; do printf '%s: ' $s; systemctl is-active $s 2>/dev/null || true; done
+          echo "== Journal du serveur TrottPlay (60 dernières lignes)"; journalctl -u trottplay -n 60 --no-pager 2>/dev/null | cut -c1-240 || true
           echo "== Service trottplay"; systemctl status trottplay --no-pager -l 2>&1 | head -15
           echo "== Journal trottplay (fin)"; journalctl -u trottplay --no-pager -n 40 2>&1 | cut -c1-220
           echo "== Service trottplay-depot"; systemctl is-active trottplay-depot 2>&1
