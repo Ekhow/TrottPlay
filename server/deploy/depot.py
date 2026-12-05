@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """TEMPORAIRE : reçoit les enregistrements de balade envoyés par l'app TrottPlay.
 
-Écoute seulement en interne (127.0.0.1:8990). nginx ne lui transmet que les
+Écoute seulement en interne (127.0.0.1:8991). nginx ne lui transmet que les
 requêtes POST /depot qui portent la clé TrottPlay. Chaque envoi est rangé dans
 /opt/trottplay/enregistrements/ sous un nom horodaté. À supprimer une fois la
 vitesse de la trottinette trouvée (voir desinstaller.sh).
@@ -49,4 +49,4 @@ class Depot(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", 8990), Depot).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", 8991), Depot).serve_forever()
