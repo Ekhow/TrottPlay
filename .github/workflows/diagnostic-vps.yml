@@ -44,4 +44,10 @@ jobs:
           echo "== nginx sites"; ls /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null || true
           echo "== Pare-feu local"; ufw status 2>/dev/null | head -5 || true
           echo "== Dossier TrottPlay"; ls /opt/trottplay 2>/dev/null || echo "absent"
+          echo "== Service trottplay"; systemctl status trottplay --no-pager -l 2>&1 | head -15
+          echo "== Journal trottplay (fin)"; journalctl -u trottplay --no-pager -n 40 2>&1 | cut -c1-220
+          echo "== Service trottplay-depot"; systemctl is-active trottplay-depot 2>&1
+          echo "== Réponse locale du routage"; curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 http://127.0.0.1:8989/info || echo "pas de réponse"
+          echo "== Fichier nginx TrottPlay"; nginx -t 2>&1 | tail -2; ls -l /etc/nginx/sites-enabled/trottplay 2>&1
+          echo "== Mémoire"; free -h | head -2; dmesg 2>/dev/null | grep -i "killed process" | tail -3
           SH
