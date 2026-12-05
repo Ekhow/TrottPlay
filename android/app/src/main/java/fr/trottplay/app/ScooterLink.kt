@@ -70,8 +70,10 @@ object ScooterLink {
     private var plain = false
     private var plainBuffer = ByteArray(0)
     private val lastFrames = mutableMapOf<Int, ByteArray>()
-    private const val GT4_SPEED_SCALE = 25.0 / 276.0
-    private val speedTimeout = Runnable { if (plain) _state.update { it.copy(speedKmh = 0f, speedRaw = 0) } }
+    // Étalonnage GT4 Dual (roue en l'air) : 165 = 15 km/h et 276 = 25 km/h, soit 11 unités par km/h
+    private const val GT4_SPEED_SCALE = 1.0 / 11.0
+    private var smoothSpeed: Float? = null
+    private val speedTimeout = Runnable { if (plain) { smoothSpeed = 0f; _state.update { it.copy(speedKmh = 0f, speedRaw = 0) } } }
 
     private val main = Handler(Looper.getMainLooper())
     private var context: Context? = null
@@ -342,10 +344,17 @@ object ScooterLink {
         fun u8(i: Int) = f[i].toInt() and 0xFF
         val battery = if (type == 0x20) u8(8).takeIf { it in 0..100 } else null
         val raw = if (type == 0x21) u8(5) or (u8(6) shl 8) else null
-        // Étalonné sur la GT4 Dual roue en l'air : 276 = 25 km/h au compteur.
+        // Étalonné sur la GT4 Dual roue en l'air (voir GT4_SPEED_SCALE).
         // On peut corriger l'échelle dans les Réglages (« N° vitesse » = 5 et « × échelle »).
         val scale = if (s.speedDp == 5) s.speedScale else GT4_SPEED_SCALE
-        val speed = raw?.let { (it * scale).toFloat() }
+        // Lissage : la valeur brute oscille un peu, on la moyenne sur les derniers messages
+        val speed = raw?.let {
+            val now = (it * scale).toFloat()
+            val prevSpeed = smoothSpeed
+            val v = if (prevSpeed == null || now < 1f) now else prevSpeed + 0.3f * (now - prevSpeed)
+            smoothSpeed = v
+            v
+        }
         if (raw != null) {
             // Plus de message « en roulant » pendant 2 s : la trott est à l'arrêt
             main.removeCallbacks(speedTimeout)
