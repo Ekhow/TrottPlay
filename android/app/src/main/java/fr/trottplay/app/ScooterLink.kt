@@ -94,6 +94,32 @@ object ScooterLink {
         _state.update { it.copy(recording = on, recordedLines = recordedLines) }
     }
 
+    /**
+     * TEMPORAIRE : envoie l'enregistrement au serveur TrottPlay (POST /depot, avec la clé).
+     * Renvoie le nom du fichier rangé sur le serveur.
+     */
+    suspend fun uploadRecording(ctx: Context): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val server = BuildConfig.SERVER_URL.trimEnd('/')
+        require(server.isNotBlank()) { "pas de serveur en ligne dans cette version" }
+        val file = recordFile(ctx)
+        val c = (java.net.URL("$server/depot").openConnection() as java.net.HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            setRequestProperty("X-TrottPlay-Key", BuildConfig.API_KEY)
+            setRequestProperty("Content-Type", "text/csv")
+            setFixedLengthStreamingMode(file.length())
+        }
+        try {
+            c.outputStream.use { out -> file.inputStream().use { it.copyTo(out) } }
+            val code = c.responseCode
+            val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+            check(code in 200..299) { "code $code ${body.take(80)}" }
+            body.trim()
+        } finally { c.disconnect() }
+    }
+
     private fun record(f: ByteArray) {
         val w = recorder ?: return
         if (recordedLines > 40_000) return   // environ 2 heures, largement assez

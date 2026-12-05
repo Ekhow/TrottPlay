@@ -30,6 +30,13 @@ systemctl daemon-reload
 systemctl enable --now trottplay
 systemctl restart trottplay
 
+# TEMPORAIRE : dépôt des enregistrements de balade (127.0.0.1:8990, voir depot.py)
+mkdir -p enregistrements && chown trottplay:trottplay enregistrements
+cp deploy/trottplay-depot.service /etc/systemd/system/trottplay-depot.service
+systemctl daemon-reload
+systemctl enable --now trottplay-depot
+systemctl restart trottplay-depot
+
 # --- nginx : uniquement notre fichier, testé avant chaque rechargement ---
 SITE=/etc/nginx/sites-available/trottplay
 recharger_nginx() {

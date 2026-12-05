@@ -1,0 +1,46 @@
+# TEMPORAIRE : récupère les enregistrements de balade envoyés par l'app sur le VPS
+# (/opt/trottplay/enregistrements) et les met en téléchargement sur GitHub.
+# Lecture seule : ne supprime rien sur le VPS. À retirer avec depot.py.
+name: Récupérer les enregistrements
+
+on:
+  push:
+    branches: [prototype-navigation, "claude/**"]
+    paths: [".github/workflows/recuperer-enregistrements.yml", "server/recuperer-enregistrements.txt"]
+  workflow_dispatch:
+
+jobs:
+  recuperer:
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+    steps:
+      - name: Clé SSH
+        run: |
+          mkdir -p ~/.ssh
+          python3 - <<'PY'
+          import os, re, textwrap
+          k = os.environ["VPS_SSH_KEY"].replace("\r", "").strip()
+          m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", k, re.S)
+          if m:
+              body = re.sub(r"\s+", "", m.group(2))
+              k = f"-----BEGIN {m.group(1)}-----\n" + "\n".join(textwrap.wrap(body, 70)) + f"\n-----END {m.group(1)}-----"
+          else:
+              print("::error::BEGIN/END manquants dans VPS_SSH_KEY")
+          p = os.path.expanduser("~/.ssh/vps"); open(p, "w").write(k + "\n"); os.chmod(p, 0o600)
+          PY
+          ssh-keygen -y -f ~/.ssh/vps > /dev/null && echo "Clé lisible"
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+      - name: Copier les enregistrements
+        run: |
+          mkdir -p enregistrements
+          ssh -i ~/.ssh/vps -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'ls -la /opt/trottplay/enregistrements 2>/dev/null || echo "aucun dossier"'
+          scp -i ~/.ssh/vps -o BatchMode=yes "$VPS_USER@$VPS_HOST:/opt/trottplay/enregistrements/*.csv" enregistrements/ || echo "aucun fichier"
+          ls -la enregistrements
+      - uses: actions/upload-artifact@v4
+        with:
+          name: enregistrements
+          path: enregistrements/
+          if-no-files-found: warn
