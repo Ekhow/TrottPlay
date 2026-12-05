@@ -2,4 +2,6 @@
 <!-- Dossier partagé avec l'installeur d'Android : l'APK de mise à jour téléchargé. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <!-- Enregistrement des messages de la trottinette, à partager pour analyse -->
+    <cache-path name="trott" path="trott/" />
 </paths>

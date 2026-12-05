@@ -53,6 +53,8 @@ object ScooterLink {
         val changing: Set<String> = emptySet(),
         /** Valeur brute candidate pour la vitesse (trame 21, octets 5-6), en attendant l'étalonnage. */
         val speedRaw: Int? = null,
+        val recording: Boolean = false,
+        val recordedLines: Int = 0,
         val log: List<String> = emptyList(),
     )
 
@@ -70,9 +72,38 @@ object ScooterLink {
     private var plain = false
     private var plainBuffer = ByteArray(0)
     private val lastFrames = mutableMapOf<Int, ByteArray>()
-    // Étalonnage GT4 Dual (roue en l'air) : 165 = 15 km/h et 276 = 25 km/h, soit 11 unités par km/h
-    private const val GT4_SPEED_SCALE = 1.0 / 11.0
     private var smoothSpeed: Float? = null
+
+    // --- Enregistrement d'une balade (pour trouver la vraie vitesse) ---
+    /** Vitesse GPS actuelle, fournie par l'écran principal, écrite à côté de chaque message. */
+    @Volatile var gpsKmh: Float = 0f
+    private var recorder: java.io.Writer? = null
+    private var recordedLines = 0
+
+    fun recordFile(ctx: Context) = java.io.File(ctx.cacheDir, "trott/enregistrement.csv")
+
+    /** Démarre (ou arrête) l'enregistrement : chaque message reçu + la vitesse GPS du moment. */
+    fun setRecording(ctx: Context, on: Boolean) {
+        runCatching { recorder?.close() }
+        recorder = null
+        if (on) {
+            val f = recordFile(ctx).apply { parentFile?.mkdirs() }
+            recorder = f.bufferedWriter().also { it.write("heure_ms;vitesse_gps_kmh;message\n") }
+            recordedLines = 0
+        }
+        _state.update { it.copy(recording = on, recordedLines = recordedLines) }
+    }
+
+    private fun record(f: ByteArray) {
+        val w = recorder ?: return
+        if (recordedLines > 40_000) return   // environ 2 heures, largement assez
+        runCatching {
+            w.write("${System.currentTimeMillis()};${"%.1f".format(java.util.Locale.US, gpsKmh)};${TuyaBleProtocol.hex(f)}\n")
+            w.flush()
+        }
+        recordedLines++
+        if (recordedLines % 20 == 0) _state.update { it.copy(recordedLines = recordedLines) }
+    }
     private val speedTimeout = Runnable { if (plain) { smoothSpeed = 0f; _state.update { it.copy(speedKmh = 0f, speedRaw = 0) } } }
 
     private val main = Handler(Looper.getMainLooper())
@@ -344,11 +375,13 @@ object ScooterLink {
         fun u8(i: Int) = f[i].toInt() and 0xFF
         val battery = if (type == 0x20) u8(8).takeIf { it in 0..100 } else null
         val raw = if (type == 0x21) u8(5) or (u8(6) shl 8) else null
-        // Étalonné sur la GT4 Dual roue en l'air (voir GT4_SPEED_SCALE).
-        // On peut corriger l'échelle dans les Réglages (« N° vitesse » = 5 et « × échelle »).
-        val scale = if (s.speedDp == 5) s.speedScale else GT4_SPEED_SCALE
-        // Lissage : la valeur brute oscille un peu, on la moyenne sur les derniers messages
-        val speed = raw?.let {
+        // ATTENTION : les octets 5-6 de la trame 21 ne sont finalement PAS la vitesse
+        // (Ekhow : ça monte à fond d'accélérateur puis redescend, plutôt la puissance).
+        // On n'affiche donc plus de vitesse trottinette, sauf réglage manuel (« N° vitesse » = 5),
+        // et on garde la vitesse GPS en attendant l'analyse d'un enregistrement de balade.
+        record(f)
+        val scale = s.speedScale
+        val speed = raw?.takeIf { s.speedDp == 5 }?.let {
             val now = (it * scale).toFloat()
             val prevSpeed = smoothSpeed
             val v = if (prevSpeed == null || now < 1f) now else prevSpeed + 0.3f * (now - prevSpeed)

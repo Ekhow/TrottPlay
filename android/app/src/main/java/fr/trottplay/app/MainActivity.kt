@@ -308,6 +308,7 @@ fun Dashboard() {
 
     // Vitesse : celle de la trottinette si elle est connectée en Bluetooth, sinon celle du GPS
     val scooterLink by ScooterLink.state.collectAsState()
+    LaunchedEffect(location) { ScooterLink.gpsKmh = (location?.speed ?: 0f) * 3.6f }
     val kmh = scooterLink.speedKmh?.toInt() ?: ((location?.speed ?: 0f) * 3.6f).toInt()
     // Verrouillage en roulant : au-dessus de 5 km/h, pas de saisie ni de menus
     val moving = kmh >= 5
