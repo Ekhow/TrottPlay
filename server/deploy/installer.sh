@@ -30,7 +30,8 @@ systemctl daemon-reload
 systemctl enable --now trottplay
 systemctl restart trottplay
 
-# TEMPORAIRE : dépôt des enregistrements de balade (127.0.0.1:8990, voir depot.py)
+# TEMPORAIRE : dépôt des enregistrements de balade (127.0.0.1:8997, voir depot.py).
+# Surtout pas 8990 : c'est le port admin de GraphHopper (config.yml).
 mkdir -p enregistrements && chown trottplay:trottplay enregistrements
 cp deploy/trottplay-depot.service /etc/systemd/system/trottplay-depot.service
 systemctl daemon-reload
