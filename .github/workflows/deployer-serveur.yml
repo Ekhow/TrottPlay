@@ -111,7 +111,7 @@ jobs:
           scp -i ~/.ssh/vps data/graphhopper.jar "$VPS_USER@$VPS_HOST:/opt/trottplay/graphhopper.jar"
           scp -i ~/.ssh/vps data/config-vps.yml "$VPS_USER@$VPS_HOST:/opt/trottplay/config-vps.yml"
           scp -i ~/.ssh/vps -r profils "$VPS_USER@$VPS_HOST:/opt/trottplay/"
-          scp -i ~/.ssh/vps deploy/trottplay.service deploy/nginx-http.conf deploy/nginx-https.conf deploy/installer.sh deploy/desinstaller.sh "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
+          scp -i ~/.ssh/vps deploy/trottplay.service deploy/nginx-http.conf deploy/nginx-https.conf deploy/installer.sh deploy/desinstaller.sh deploy/depot.py deploy/trottplay-depot.service "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
           $S "rm -rf /opt/trottplay/deploy/page-amis"
           scp -i ~/.ssh/vps -r deploy/page-amis "$VPS_USER@$VPS_HOST:/opt/trottplay/deploy/"
           tar -C data -czf - graph-new | $S "tar -xzf - -C /opt/trottplay"

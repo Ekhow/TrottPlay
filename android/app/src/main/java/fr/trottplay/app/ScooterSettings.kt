@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 
 /**
  * Réglages > Trottinette (expérimental) : lire vitesse et batterie en Bluetooth.
@@ -178,6 +179,17 @@ fun ScooterSection() {
             Text("${state.recordedLines} messages enregistrés", color = Ui.TextDim, fontSize = 14.sp)
         }
         if (!state.recording && ScooterLink.recordFile(ctx).length() > 100) {
+            // TEMPORAIRE : envoi direct au serveur TrottPlay (VPS), pour l'analyse
+            var sendMsg by remember { mutableStateOf("") }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            PillButton("Envoyer au serveur", enabled = !sendMsg.startsWith("Envoi")) {
+                sendMsg = "Envoi en cours..."
+                scope.launch {
+                    sendMsg = runCatching { ScooterLink.uploadRecording(ctx) }
+                        .fold({ "Envoyé ✓ ($it)" }, { "Échec : ${it.message ?: "serveur injoignable"}" })
+                }
+            }
+            if (sendMsg.isNotEmpty()) Text(sendMsg, color = Ui.TextDim, fontSize = 14.sp)
             PillButton("Partager l'enregistrement", color = Ui.CardLight) {
                 val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.fichiers", ScooterLink.recordFile(ctx))
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {

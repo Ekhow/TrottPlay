@@ -1,0 +1,16 @@
+# TEMPORAIRE : dépôt des enregistrements de balade envoyés par l'app (voir depot.py).
+# Écoute seulement en interne (127.0.0.1:8990), derrière nginx et la clé TrottPlay.
+[Unit]
+Description=TrottPlay - depot des enregistrements (temporaire)
+After=network.target
+
+[Service]
+User=trottplay
+ExecStart=/usr/bin/python3 /opt/trottplay/deploy/depot.py
+Restart=on-failure
+RestartSec=10
+MemoryMax=64M
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
