@@ -1,0 +1,73 @@
+# Compile l'app Android et met l'APK à disposition en téléchargement.
+name: APK Android
+
+on:
+  push:
+    # prototype-navigation : temporaire, en attendant le merge
+    branches: [main, prototype-navigation]
+    paths: ["android/**", ".github/workflows/apk-android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/apk-android.yml"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Adresse du serveur en ligne
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -n "$VPS_HOST" ] && [ -n "$VPS_SSH_KEY" ]; then
+            KEY=$(printf '%s' "$VPS_SSH_KEY" | sha256sum | cut -c1-32)
+            echo "::add-mask::$KEY"
+            echo "TROTTPLAY_KEY=$KEY" >> "$GITHUB_ENV"
+            echo "TROTTPLAY_SERVER=https://$(echo "$VPS_HOST" | tr . -).sslip.io" >> "$GITHUB_ENV"
+          fi
+      - name: Compiler l'APK
+        run: ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrottPlay-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      # Dépose l'APK sur le VPS pour le bouton « Mise à jour » des Réglages.
+      # Ne bloque pas si le VPS n'est pas encore prêt.
+      - name: Publier la mise à jour sur le VPS
+        if: github.event_name == 'push' && env.TROTTPLAY_KEY != ''
+        continue-on-error: true
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          python3 - <<'PY'
+          import os, re, textwrap
+          k = os.environ["VPS_SSH_KEY"].replace("\r", "").strip()
+          m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", k, re.S)
+          if m:
+              body = re.sub(r"\s+", "", m.group(2))
+              k = f"-----BEGIN {m.group(1)}-----\n" + "\n".join(textwrap.wrap(body, 70)) + f"\n-----END {m.group(1)}-----"
+          path = os.path.expanduser("~/.ssh/vps")
+          open(path, "w").write(k + "\n")
+          os.chmod(path, 0o600)
+          PY
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          printf '{"versionCode": %d, "versionName": "0.5.%d"}\n' $((100 + GITHUB_RUN_NUMBER)) "$GITHUB_RUN_NUMBER" > version.json
+          S="ssh -i $HOME/.ssh/vps $VPS_USER@$VPS_HOST"
+          $S "mkdir -p /opt/trottplay/app"
+          # L'APK d'abord, version.json ensuite : l'app ne voit la nouvelle version qu'une fois l'APK complet.
+          scp -i ~/.ssh/vps app/build/outputs/apk/debug/app-debug.apk "$VPS_USER@$VPS_HOST:/opt/trottplay/app/trottplay.apk.tmp"
+          $S "mv /opt/trottplay/app/trottplay.apk.tmp /opt/trottplay/app/trottplay.apk"
+          scp -i ~/.ssh/vps version.json "$VPS_USER@$VPS_HOST:/opt/trottplay/app/version.json"

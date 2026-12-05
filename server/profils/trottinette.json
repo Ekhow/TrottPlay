@@ -1,0 +1,34 @@
+// Profil « trottinette » de TrottPlay.
+// S'applique APRES le profil vélo de base (bike.json) : on part des règles vélo
+// de GraphHopper, puis on durcit selon le Code de la route des EDPM.
+{
+  "priority": [
+    // 1. Interdit : grands axes et toute route limitée à plus de 50 km/h.
+    { "if": "road_class == MOTORWAY || road_class == TRUNK", "multiply_by": "0" },
+    //    Attention : GraphHopper attribue aussi une « vitesse légale » (ex. 80 km/h
+    //    à la campagne) aux pistes cyclables et chemins. On n'applique donc cette
+    //    règle qu'aux voies où circulent des voitures.
+    { "if": "max_speed > 50 && road_class != CYCLEWAY && road_class != FOOTWAY && road_class != PATH && road_class != PEDESTRIAN && road_class != BRIDLEWAY && road_class != STEPS", "multiply_by": "0" },
+
+    // 2. Interdit : trottoirs, chemins piétons et escaliers.
+    //    Le profil vélo les autorise « à pied » (vitesse de poussée très basse) :
+    //    on les coupe, sauf s'ils sont aussi balisés pour les vélos (vitesse > 8).
+    { "if": "road_class == STEPS", "multiply_by": "0" },
+    { "if": "(road_class == FOOTWAY || road_class == PEDESTRIAN || road_class == PATH || road_class == BRIDLEWAY) && bike_average_speed <= 8", "multiply_by": "0" },
+
+    // 3. Préférences : pistes cyclables d'abord, puis petites rues calmes.
+    { "if": "road_class == CYCLEWAY", "multiply_by": "1" },
+    { "else_if": "bike_network != MISSING", "multiply_by": "0.9" },
+    { "else_if": "road_class == LIVING_STREET || road_class == RESIDENTIAL", "multiply_by": "0.7" },
+    { "else_if": "road_class == SERVICE || road_class == TRACK", "multiply_by": "0.6" },
+    { "else": "", "multiply_by": "0.4" }
+  ],
+  "speed": [
+    // Vitesse maximale légale d'une trottinette : 25 km/h.
+    { "if": "true", "limit_to": "25" },
+    // Pavés et gravier : on roule moins vite.
+    { "if": "surface == COBBLESTONE || surface == GRAVEL || surface == SAND", "multiply_by": "0.6" }
+  ],
+  // Plus la valeur est haute, plus on accepte un détour pour rester sur une voie sûre.
+  "distance_influence": 30
+}

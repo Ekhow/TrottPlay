@@ -1,0 +1,10 @@
+# Fichiers lourds téléchargés ou calculés par le serveur
+server/data/
+# Android / Gradle
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+!android/app/debug.keystore
+.DS_Store

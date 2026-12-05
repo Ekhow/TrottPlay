@@ -1,0 +1,9 @@
+{
+  "_explication": "Trajets de référence entre les villes test. Coordonnées approximatives des centres-villes (latitude, longitude).",
+  "trajets": [
+    { "nom": "Andrésy -> Conflans-Sainte-Honorine", "depart": [48.9812, 2.0590], "arrivee": [48.9990, 2.0960] },
+    { "nom": "Conflans-Sainte-Honorine -> Maurecourt", "depart": [48.9990, 2.0960], "arrivee": [48.9970, 2.0640] },
+    { "nom": "Maurecourt -> Andrésy", "depart": [48.9970, 2.0640], "arrivee": [48.9812, 2.0590] },
+    { "nom": "Andrésy -> Maurecourt", "depart": [48.9812, 2.0590], "arrivee": [48.9970, 2.0640] }
+  ]
+}
