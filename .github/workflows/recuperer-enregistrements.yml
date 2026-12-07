@@ -39,6 +39,8 @@ jobs:
           ssh -i ~/.ssh/vps -o BatchMode=yes "$VPS_USER@$VPS_HOST" 'ls -la /opt/trottplay/enregistrements 2>/dev/null || echo "aucun dossier"'
           scp -i ~/.ssh/vps -o BatchMode=yes "$VPS_USER@$VPS_HOST:/opt/trottplay/enregistrements/*.csv" enregistrements/ || echo "aucun fichier"
           ls -la enregistrements
+          # Contenu dans le journal (le téléchargement des « artifacts » n'est pas accessible partout)
+          for f in enregistrements/*.csv; do [ -f "$f" ] || continue; echo "=== FICHIER $(basename "$f")"; cat "$f"; echo "=== FIN"; done
       - uses: actions/upload-artifact@v4
         with:
           name: enregistrements
